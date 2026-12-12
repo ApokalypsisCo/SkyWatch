@@ -1,0 +1,221 @@
+--- a/src/librtlsdr.c
++++ b/src/librtlsdr.c
+@@ -1,4 +1,6 @@
+ /*
++ * MODIFIED for SkyWatch (see SKYWATCH-CHANGES.patch): added rtlsdr_open_fd() for Android.
++ *
+  * rtl-sdr, turns your Realtek RTL2832 based DVB dongle into a SDR receiver
+  * Copyright (C) 2012-2014 by Steve Markgraf <steve@steve-m.de>
+  * Copyright (C) 2012 by Dimitri Stolnikov <horiz0n@gmx.net>
+@@ -1499,68 +1501,14 @@
+ }
+ 
+ 
+-int rtlsdr_open(rtlsdr_dev_t **out_dev, uint32_t index)
++/* SkyWatch change: the second half of rtlsdr_open(), shared with rtlsdr_open_fd().
++ * Takes ownership of dev (frees it on failure). */
++static int rtlsdr_open_common(rtlsdr_dev_t **out_dev, rtlsdr_dev_t *dev)
+ {
+ 	int r;
+-	int i;
+-	libusb_device **list;
+-	rtlsdr_dev_t *dev = NULL;
+-	libusb_device *device = NULL;
+-	uint32_t device_count = 0;
+-	struct libusb_device_descriptor dd;
+ 	uint8_t reg;
+-	ssize_t cnt;
+ 	uint8_t buf[EEPROM_SIZE];
+ 
+-	dev = malloc(sizeof(rtlsdr_dev_t));
+-	if (NULL == dev)
+-		return -ENOMEM;
+-
+-	memset(dev, 0, sizeof(rtlsdr_dev_t));
+-	memcpy(dev->fir, fir_default, sizeof(fir_default));
+-
+-	r = libusb_init(&dev->ctx);
+-	if(r < 0){
+-		free(dev);
+-		return -1;
+-	}
+-
+-	dev->dev_lost = 1;
+-
+-	cnt = libusb_get_device_list(dev->ctx, &list);
+-
+-	for (i = 0; i < cnt; i++) {
+-		device = list[i];
+-
+-		libusb_get_device_descriptor(list[i], &dd);
+-
+-		if (find_known_device(dd.idVendor, dd.idProduct)) {
+-			device_count++;
+-		}
+-
+-		if (index == device_count - 1)
+-			break;
+-
+-		device = NULL;
+-	}
+-
+-	if (!device) {
+-		r = -1;
+-		goto err;
+-	}
+-
+-	r = libusb_open(device, &dev->devh);
+-	if (r < 0) {
+-		libusb_free_device_list(list, 1);
+-		fprintf(stderr, "usb_open error %d\n", r);
+-		if(r == LIBUSB_ERROR_ACCESS)
+-			fprintf(stderr, "Please fix the device permissions, e.g. "
+-			"by installing the udev rules file rtl-sdr.rules\n");
+-		goto err;
+-	}
+-
+-	libusb_free_device_list(list, 1);
+-
+ 	if (libusb_kernel_driver_active(dev->devh, 0) == 1) {
+ 		dev->driver_active = 1;
+ 
+@@ -1727,6 +1675,127 @@
+ 	return r;
+ }
+ 
++int rtlsdr_open(rtlsdr_dev_t **out_dev, uint32_t index)
++{
++	int r;
++	int i;
++	libusb_device **list;
++	rtlsdr_dev_t *dev = NULL;
++	libusb_device *device = NULL;
++	uint32_t device_count = 0;
++	struct libusb_device_descriptor dd;
++	uint8_t reg;
++	ssize_t cnt;
++	uint8_t buf[EEPROM_SIZE];
++
++	dev = malloc(sizeof(rtlsdr_dev_t));
++	if (NULL == dev)
++		return -ENOMEM;
++
++	memset(dev, 0, sizeof(rtlsdr_dev_t));
++	memcpy(dev->fir, fir_default, sizeof(fir_default));
++
++	r = libusb_init(&dev->ctx);
++	if(r < 0){
++		free(dev);
++		return -1;
++	}
++
++	dev->dev_lost = 1;
++
++	cnt = libusb_get_device_list(dev->ctx, &list);
++
++	for (i = 0; i < cnt; i++) {
++		device = list[i];
++
++		libusb_get_device_descriptor(list[i], &dd);
++
++		if (find_known_device(dd.idVendor, dd.idProduct)) {
++			device_count++;
++		}
++
++		if (index == device_count - 1)
++			break;
++
++		device = NULL;
++	}
++
++	if (!device) {
++		r = -1;
++		goto err;
++	}
++
++	r = libusb_open(device, &dev->devh);
++	if (r < 0) {
++		libusb_free_device_list(list, 1);
++		fprintf(stderr, "usb_open error %d\n", r);
++		if(r == LIBUSB_ERROR_ACCESS)
++			fprintf(stderr, "Please fix the device permissions, e.g. "
++			"by installing the udev rules file rtl-sdr.rules\n");
++		goto err;
++	}
++
++	libusb_free_device_list(list, 1);
++
++	return rtlsdr_open_common(out_dev, dev);
++err:
++	if (dev) {
++		if (dev->devh)
++			libusb_close(dev->devh);
++
++		if (dev->ctx)
++			libusb_exit(dev->ctx);
++
++		free(dev);
++	}
++
++	return r;
++}
++
++/* SkyWatch change: open a dongle that Android's UsbManager has already opened.
++ * fd is the descriptor from UsbDeviceConnection.getFileDescriptor(). Ownership of fd
++ * passes to this function (libusb closes it with the device); pass a dup() if the
++ * caller still needs its own. Android does not allow scanning /dev/bus/usb, so no
++ * device discovery is done. */
++int rtlsdr_open_fd(rtlsdr_dev_t **out_dev, int fd)
++{
++	int r;
++	rtlsdr_dev_t *dev = NULL;
++	struct libusb_init_option opt;
++
++	dev = malloc(sizeof(rtlsdr_dev_t));
++	if (NULL == dev) {
++		close(fd);
++		return -ENOMEM;
++	}
++
++	memset(dev, 0, sizeof(rtlsdr_dev_t));
++	memcpy(dev->fir, fir_default, sizeof(fir_default));
++
++	memset(&opt, 0, sizeof(opt));
++	opt.option = LIBUSB_OPTION_NO_DEVICE_DISCOVERY;
++	r = libusb_init_context(&dev->ctx, &opt, 1);
++	if (r < 0) {
++		close(fd);
++		free(dev);
++		return -1;
++	}
++
++	dev->dev_lost = 1;
++
++	r = libusb_wrap_sys_device(dev->ctx, (intptr_t)fd, &dev->devh);
++	if (r < 0) {
++		fprintf(stderr, "libusb_wrap_sys_device error %d\n", r);
++		close(fd);
++		libusb_exit(dev->ctx);
++		free(dev);
++		return r;
++	}
++
++	return rtlsdr_open_common(out_dev, dev);
++}
++
++
+ int rtlsdr_close(rtlsdr_dev_t *dev)
+ {
+ 	if (!dev)
+--- a/include/rtl-sdr.h
++++ b/include/rtl-sdr.h
+@@ -69,6 +69,9 @@
+ 
+ RTLSDR_API int rtlsdr_open(rtlsdr_dev_t **dev, uint32_t index);
+ 
++/* SkyWatch change: open a device already opened by Android (takes ownership of fd) */
++RTLSDR_API int rtlsdr_open_fd(rtlsdr_dev_t **dev, int fd);
++
+ RTLSDR_API int rtlsdr_close(rtlsdr_dev_t *dev);
+ 
+ /* configuration functions */

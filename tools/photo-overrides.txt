@@ -1,0 +1,31 @@
+# CODE|File:Exact name on Wikimedia Commons.jpg
+# CODE|skip
+# Hand-picked pictures for types the search missed (and a replacement for RJ85)
+RJ85|File:Northwest Airlines Avro RJ85.jpg
+F16|File:F-16 Fighting Falcon edit.jpg
+EUFI|File:A German Air Force 74 Eurofighter Typhoon jet.jpg
+P8|File:Boeing P-8A Poseidon flies over Jacksonville (1).jpg
+GLEX|File:Bombardier.global.express.p4-aaa.arp.jpg
+B742|File:E 4b.jpg
+LYNX|File:Royal Navy Wildcat Helicopter MOD 45158434.jpg
+AS50|File:Dhfs eurocopter as.350bb squirrel ht1 arp.jpg
+EC20|File:Eurocopter EC120B Colibri (28538720155).jpg
+MD52|File:Md500n.g-smac.arp.jpg
+MD60|File:MD 500 NOTAR.jpg
+C150|File:1973 C150L 19370.jpg
+C172|File:PH-SZW Cessna 172 S pic1.JPG
+PA46|File:Piper PA-46-500TP Malibu Meridian (8858146738).jpg
+SR22|File:Cirrus.sr22.n147vc.arp.jpg
+PC12|File:M-JJTL Pilatus PC-12-47 at Rotterdam The Hague Airport (RTM - EHRD).JPG
+DHC6|File:DeHavilland DHC-6 Twin Otter - NASA.jpg
+C56X|File:Augusta Air Cessna 560XL Citation XLS D-CTTT.JPG
+E55P|File:NetJets, N390QS, Embraer Phenom 300 (49593599392).jpg
+B763|File:CS-TFT Boeing 767-300ER euroAtlantic.jpg
+B2|File:419th Flight Test Squadron - B-2 Spirit.jpg
+BE36|File:Beech A36 Bonanza (JA4226) 33875825368.jpg
+CRJ7|File:F-GRZH - Bombardier CRJ700 - HOP 42678522981.jpg
+CRJ9|File:Uganda Airlines (5X-EQU) Bombardier CRJ-900 48641140247.jpg
+EC55|File:M-LIZI Eurocopter EC155 Helicopter 25116261325.jpg
+GLF5|File:Private flight FLL airplane N516GH Gulfstream V.jpg
+GLID|File:Glasflugel H-205 Club Libelle Glider.jpeg
+K35R|File:Boeing KC-135R-BN Stratotanker 61-0305.jpg

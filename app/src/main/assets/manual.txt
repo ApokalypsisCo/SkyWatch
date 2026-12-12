@@ -1,0 +1,100 @@
+# Getting started
+SkyWatch shows aircraft on the ATAK map from free online feeds and/or a receiver of your own, and warns you when aircraft enter your rings, match your watch list, squawk an emergency or are heading toward you.
+
+1. Open SkyWatch from the toolbar button. The first start unpacks the offline aircraft database; allow a minute.
+2. Setup tab: choose where aircraft come from (Receiver) or turn on online tracking. Online tracking shows a warning first.
+3. Zones tab: choose the centre point (my position, map centre or a pinned point) and edit the rings.
+4. Types tab: choose the map symbol and which categories raise alerts.
+5. Watch tab: add the tail numbers, hex codes, types or callsign prefixes you care about.
+
+Defaults: online feeds are off until you agree to the warning; rings are 2, 5 and 10 nautical miles; airline and general aviation do not raise ring or approach alerts.
+
+# Aircraft tab
+Lists the aircraft being tracked, nearest first, with type, altitude, speed and distance. Tap one for its detail screen: registration, type and what it can do, operator, squawk, route if known, a type photo if one is bundled, and buttons to share it to teammates, add it to the watch list or follow it beyond range. Show on map pans to the aircraft and draws two steady rings (cyan and yellow) around it for a minute, so it stands out in busy airspace. Tap Clear highlight, or tap empty map, to remove them sooner. Selecting an aircraft draws its trail.
+
+On the map each aircraft is one marker that moves smoothly between updates. The symbol follows the category you set on the Types tab.
+
+# Data sources and receivers
+Setup > Receiver chooses where aircraft come from. SkyWatch is not tied to one kind of hardware: it works with a USB dongle plugged into the phone, with a separate ADS-B receiver on your network or vehicle, with an in-flight traffic receiver, or with free online feeds.
+
+Plugged into the phone:
+- USB dongle: any RTL-SDR style dongle (RTL2832U chip) works with no driver app. This includes the FlightAware Pro Stick and Pro Stick Plus, Nooelec NESDR, RTL-SDR Blog V3 and V4 and many generic dongles, with R820T, R820T2, R828D, E4000, FC0012, FC0013 or FC2580 tuners. Plug it in with an OTG adapter, attach a 1090 MHz antenna and allow the USB prompt. If your dongle is not recognised, tell the developer its vendor and product ID.
+- RTL-SDR (driver app): the same kind of dongle through the separate Rtl-sdr driver app; press Start driver. This can also point at an rtl_tcp server on another device.
+
+Separate receivers that send data to the phone (no dongle needed on the phone):
+- Beast, AVR or SBS: the TCP output of dump1090, readsb, PiAware, Stratux and similar ADS-B receivers (ports 30005, 30002, 30003).
+- JSON: the http address of an aircraft.json from readsb or tar1090.
+- GDL90: Stratux, Sentry and similar in-flight traffic receivers sending UDP to port 4000. This also delivers emergency codes.
+
+Online:
+- adsb.fi and adsb.lol, no account or key needed. Online tracking shows a warning first.
+
+Only 1090 MHz ADS-B is decoded from a dongle. Other kinds of receiver, such as 978 MHz UAT, can be used if a receiver outputs the data in one of the formats above. A receiver only hears aircraft within its own range and line of sight, and a lone dongle cannot give a position for aircraft that send only Mode S without ADS-B.
+
+# Alerts tab
+Shows the alert log and the master switches.
+
+- Mute silences vibration and tones. Notifications are posted silently.
+- Phone notifications puts alerts in Android's notification shade through ATAK.
+- Emergency alerts covers squawks 7500, 7600 and 7700 (and GDL90 emergency codes).
+- Respect do-not-disturb (on by default): the phone's do-not-disturb mode silences alert vibration and tones. Turn it off, after confirming, if alerts must come through do-not-disturb.
+- Clear approach lines removes the lasting approach lines from the map.
+
+Alert types: ring (an aircraft enters a ring), exit (leaves a ring, if set), watch (matches your list), approach (predicted to pass close), emergency and follow (signal lost or ended). Each has its own vibration pattern; use Test in the pattern editor to feel it. A more important pattern interrupts a lesser one.
+
+# Watch tab
+Add entries by tail number, hex address, type code, callsign prefix or operator text. Matching aircraft raise a watch alert and are marked on the map. Search database looks an aircraft up in the offline database. Look up a type opens the type reference with approximate performance figures and a photo.
+
+# Zones tab
+Zones and Setup are split into sections; tap a heading to open or close it.
+
+The centre can be your position, the map centre or a pinned point. Rings are circles around the centre, each with a radius, an optional altitude ceiling, colour, its own vibration pattern and options such as exit alerts or watch-list only. Deleting a ring asks for confirmation.
+
+Approach warnings predict where an aircraft will be using its track and speed (and recent turn, for the first 45 seconds) and warn if it will pass within the approach distance in the time you set. Turning approach warnings off asks for confirmation.
+
+- Keep approach line (min): how long a line stays after the alert. 0 keeps it only while predicted.
+- Red lines are still predicted; orange lines are the last prediction and not a current forecast.
+- Route-based alerts need route lookup and are raised only when the aircraft is flying toward its destination and its course passes the approach area.
+
+Stand-off add-on: SkyWatch has a hook for other plugins that report a stand-off distance (how far an aircraft's weapons could reach) for particular aircraft. The setting "Alerts use" chooses whether ring alerts, approach prediction and the countdown use the aircraft itself (default) or its stand-off distance. The button can only be changed while such an add-on is connected; Zones shows whether one is.
+
+Following beyond the detection range keeps an aircraft on the map after it leaves your area, up to a distance limit or its destination. Online tracking asks the feed for those aircraft with one extra request per update. A receiver cannot follow beyond its own range.
+
+# Types tab
+Aircraft are grouped into categories such as airline, general aviation, military, law, fire, government and drone. For each category choose the map symbol (friendly, hostile, neutral or unknown) and whether it raises ring and approach alerts. Show hides a category from the map.
+
+# Trails and map display
+Setup > Display. Trails can show all aircraft, only watched, approaching or tapped ones, or be off. Tap an aircraft marker to give it a trail until you tap another marker or empty map. The Rings switch and the Ring opacity slider control the rings. Approach info shows time and distance on approach lines always, only when zoomed in, or not at all. Ground aircraft shows or hides aircraft on the ground. Highlight ring size (small to extra large) sets the size of the rings drawn by Show on map.
+
+# Setup tab
+Tracking switches reception on and off. Receiver, poll time, units (nautical miles, miles or kilometres) and display settings are here, as is Keeping reception running.
+
+Keeping reception running: Android may stop ATAK in the background. SkyWatch holds a wake lock while receiving and offers to open ATAK's Android settings page where Battery can be set to Unrestricted. On some phones also turn off "put unused apps to sleep", allow auto-start and keep ATAK pinned in recent apps. Heat in a vehicle is a common cause, so keep the phone out of direct sun and charging on a good cable. Setup shows how Android last ended ATAK, which helps find the cause.
+
+# Offline data and updates
+SkyWatch bundles an offline database of about 650,000 aircraft and a reference of about 150 types with a photo for each.
+
+- Download update fetches a newer aircraft database. It asks for consent first and uses the internet.
+- Import files uses aircraft.csv.gz and plane-alert-db.csv you place in atak/tools/skywatch/import.
+- Type figures are approximate. You can correct them in atak/tools/skywatch/types.psv.
+- Check for updates (Setup, bottom) asks the project page whether a newer plugin version exists. It only tells you; install new versions the usual way.
+
+# Privacy and online use
+Online tracking sends the centre of your search area (rounded to about 1 km), the search radius, your IP address and the app name to adsb.fi and/or adsb.lol. With the centre on My position this is roughly where you are. Do not use online tracking if revealing your location or interest in an area would be a risk.
+
+Route lookup sends the callsigns of aircraft you receive to adsbdb.com, even if they came from your own receiver.
+
+Database download and the update check contact their servers only when you tap the button, after a warning. Each warning has a "Do not show again" box.
+
+Limits: adsb.fi allows about 1 request per second for personal non-commercial use; adsb.lol about 500 requests per day per address. A poll time of 5 seconds suits adsb.fi; about 60 seconds suits adsb.lol.
+
+# Troubleshooting
+- No aircraft: check Tracking is on, the receiver or online source is selected, and the centre is set. Online needs a data connection.
+- Aircraft appear late or in jumps: raise the poll time only if you hit the request limit; markers move smoothly between updates.
+- ATAK closes in a vehicle: see Keeping reception running under Setup and read the note on how Android last ended ATAK.
+- USB dongle not found: check the OTG adapter, allow the USB prompt, and try another cable. Other RTL-SDR style dongles should also work; if yours is not recognised, the Rtl-sdr driver app option may still work.
+- No alerts: check Mute, the category switches on the Types tab and each ring's options.
+- Alerts silent: Respect do-not-disturb may be on while the phone is in do-not-disturb.
+
+# About
+SkyWatch is free software under the GNU GPL version 2 or later and includes librtlsdr and libusb. Source and notices are in the plugin package. Data: tar1090-db (Mictronics), plane-alert-db (SDR-Enthusiasts, ODbL), adsb.fi, adsb.lol, adsbdb.com. Type photos come from Wikimedia Commons; authors and licences are listed in the plugin's photo credits. Not for navigation or flight safety.

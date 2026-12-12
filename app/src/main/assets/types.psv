@@ -1,0 +1,164 @@
+# Approximate public reference figures for the type family. Variants differ. Edit or extend with
+# a file of the same format at atak/tools/skywatch/types.psv on the device.
+# code|kind(F,H,Q,L)|name|role|max speed kt|ceiling ft|range nm|crew|seats|weapons / payload
+# ---- military fighters and attack
+F16|F|F-16 Fighting Falcon|Multirole fighter|1150|50000|2200 (ferry)|1-2||20 mm cannon; about 17,000 lb of air-to-air and air-to-ground stores
+F15|F|F-15 Eagle / Strike Eagle|Air superiority / strike fighter|1430|60000|2100 (ferry)|1-2||20 mm cannon; up to about 23,000 lb (E models)
+F18H|F|F/A-18 Hornet|Carrier multirole fighter|1030|50000|1800 (ferry)|1-2||20 mm cannon; about 13,700 lb
+F18S|F|F/A-18E/F Super Hornet|Carrier multirole fighter|1030|50000|1800 (ferry)|1-2||20 mm cannon; about 17,700 lb
+F22|F|F-22 Raptor|Stealth air superiority fighter|1300|60000|1600 (ferry)|1||20 mm cannon; internal air-to-air missiles and small bombs
+F35|F|F-35 Lightning II|Stealth multirole fighter|930|50000|1200|1||about 18,000 lb internal and external; 25 mm cannon on A model
+A10|F|A-10 Thunderbolt II|Close air support|380|45000|2200 (ferry)|1||30 mm GAU-8 cannon; about 16,000 lb
+B52|F|B-52H Stratofortress|Strategic bomber|550|50000|7600|5||about 70,000 lb of bombs and cruise missiles
+B1|F|B-1B Lancer|Supersonic bomber|720|60000|5100|4||about 75,000 lb internal
+B2|F|B-2 Spirit|Stealth bomber|550|50000|6000|2||about 40,000 lb internal
+EUFI|F|Eurofighter Typhoon|Multirole fighter|1150|55000|2000 (ferry)|1-2||27 mm cannon; about 16,500 lb
+HAWK|F|BAE Hawk / T-45|Jet trainer / light attack|550|44000|1300|1-2||Trainer; light stores on armed variants
+T38|F|T-38 Talon|Supersonic trainer|750|55000|950|2||Unarmed trainer
+TEX2|F|T-6 Texan II|Turboprop trainer|310|31000|900|2||Unarmed trainer
+PC21|F|Pilatus PC-21|Turboprop trainer|370|38000|720|2||Unarmed trainer
+EC45|H|Airbus H145 / UH-72 Lakota|Light utility helicopter|145|18000|350|1-2|8-10|Usually unarmed
+# ---- military transport, tanker, ISR
+C130|F|C-130 Hercules|Tactical airlifter|320|33000|2000 (with load)|3-5|92 troops|about 42,000 lb cargo; gunship variants (AC-130) carry cannon and missiles
+C30J|F|C-130J Super Hercules|Tactical airlifter|360|40000|1800 (with load)|3|92-128 troops|about 42,000 lb cargo; special variants may be armed
+C17|F|C-17 Globemaster III|Strategic airlifter|450|45000|2400 (with load)|3|102 troops|about 170,000 lb cargo; unarmed
+C5M|F|C-5M Super Galaxy|Strategic airlifter|450|41000|4800 (with load)|7||about 280,000 lb cargo; unarmed
+A400|F|Airbus A400M Atlas|Airlifter|420|40000|1800 (max load)|3-4|116 troops|about 81,000 lb cargo
+C27J|F|C-27J Spartan|Light airlifter|325|30000|1000 (with load)|3|60 troops|about 25,000 lb cargo
+CN35|F|CASA CN-235 / HC-144|Transport / maritime patrol|245|25000|2000|2-4|40-50|Patrol sensors; some armed
+C295|F|CASA C-295|Transport / maritime patrol|260|30000|700 (max load)|2-4|70 troops|about 20,000 lb cargo
+K35R|F|KC-135 Stratotanker|Aerial refuelling|500|50000|1300 (with max fuel offload)|3-4|37|about 200,000 lb transferable fuel; unarmed
+K35E|F|KC-135E Stratotanker|Aerial refuelling|500|50000||3-4|37|Tanker; unarmed
+K46A|F|KC-46 Pegasus|Aerial refuelling|500|40000|6000|3|58|about 212,000 lb fuel; unarmed
+DC10|F|DC-10 / KC-10|Tanker / transport / fire tanker|530|42000|3800|3-4||KC-10 unarmed tanker; fire tanker variant about 9,400 US gal
+E3TF|F|E-3 Sentry (AWACS)|Airborne early warning|460|30000|4000|4 flight + 13-19 mission||Radar surveillance; unarmed
+E6|F|E-6B Mercury|Airborne command post|520|40000|6600|22||Communications relay; unarmed
+E2|F|E-2 Hawkeye|Carrier airborne early warning|350|34000|1400 (ferry)|5||Radar surveillance; unarmed
+P8|F|P-8A Poseidon|Maritime patrol|490|41000|1200 (radius with 4 h on station)|9||Torpedoes, anti-ship missiles, sonobuoys
+P3|F|P-3 Orion|Maritime patrol|410|28000|2400|11||Torpedoes, mines, missiles; about 20,000 lb
+R135|F|RC-135|Signals reconnaissance|500|50000|3000|20-30||Sensors; unarmed
+U2|F|U-2S Dragon Lady|High altitude reconnaissance|420|70000|6000|1||Sensors; unarmed
+C12|F|C-12 / RC-12 Huron|Utility / reconnaissance King Air|300|35000|1500|2|8-13|Sensors on RC variants; unarmed
+V22|H|V-22 Osprey|Tiltrotor assault transport|305|25000|880|3-4|24 troops|about 20,000 lb internal; optional ramp gun
+C2|F|C-2 Greyhound|Carrier onboard delivery|345|33000|1300|4|26|about 10,000 lb cargo
+GLF5|F|Gulfstream V / C-37|Long range business jet / VIP|Mach 0.885|51000|6500|2-4|14-19|Civil or government transport; unarmed
+GLF6|F|Gulfstream G650|Long range business jet|Mach 0.925|51000|7000|2-4|11-19|Unarmed
+GLF4|F|Gulfstream IV / C-20|Business jet / VIP|Mach 0.88|45000|4200|2-3|14-19|Unarmed
+GLEX|F|Bombardier Global|Long range business jet / surveillance|Mach 0.89|51000|6000|2-4|12-19|Sensors on military variants
+CL60|F|Bombardier Challenger|Business jet|Mach 0.85|41000|4000|2-3|9-19|Unarmed
+B752|F|Boeing 757-200 / C-32|Airliner / VIP transport|Mach 0.86|42000|3900|2 flight|45 (C-32) to 239|Unarmed
+B742|F|Boeing 747-200 / E-4B|Airliner / airborne command post|Mach 0.92|45000||2-3 flight||Unarmed
+B748|F|Boeing 747-8|Heavy airliner / cargo|Mach 0.90|43000|7700|2|410|Unarmed
+# ---- military and public service helicopters
+H60|H|UH/HH/MH-60 Black Hawk / Seahawk / Jayhawk|Medium utility helicopter|160|19000|320|2-4|11-14 troops|Door guns; armed variants carry Hellfire, rockets or torpedoes; about 9,000 lb external
+H64|H|AH-64 Apache|Attack helicopter|160|20000|260|2||30 mm cannon; up to 16 Hellfire or 76 rockets
+H47|H|CH-47 Chinook|Heavy lift helicopter|170|20000|400|3-5|33-55 troops|about 24,000 lb; door and ramp guns
+H53S|H|CH-53E Super Stallion|Heavy lift helicopter|170|18500|540|3-5|37-55 troops|about 32,000 lb external
+H53|H|CH-53 Sea Stallion|Heavy lift helicopter|170|16000|540|3-5|37 troops|Door guns
+UH1|H|UH-1 Huey|Utility helicopter|120|15000|270|1-4|8-13|Door guns / rockets when armed; often unarmed in public service
+UH1Y|H|UH-1Y Venom|Utility helicopter|165|20000|350|3-4|8-10 troops|Guns and rockets
+AH1Z|H|AH-1Z Viper|Attack helicopter|200|20000|370|2||20 mm cannon; missiles and rockets
+H1|H|UH-1 / AH-1 family|Military helicopter|150|15000|270|2-4||Varies with variant
+LYNX|H|Lynx / Wildcat|Light military helicopter|170|12000|420|2-3|6-8|Guns, missiles or torpedoes by variant
+NH90|H|NH90|Medium military helicopter|160|20000|430|2-4|20 troops|Guns, torpedoes by variant
+EH10|H|AW101 Merlin|Medium-heavy helicopter|165|15000|750|3-4|24-30|Torpedoes on naval variants
+H46|H|CH-46 Sea Knight|Transport helicopter|145|17000|550|3-5|25 troops|Door guns
+# ---- unmanned
+Q4|Q|RQ-4 Global Hawk / MQ-4C Triton|High altitude surveillance drone|340|60000|12000|0 aboard (remote)||Sensors; unarmed
+Q9|Q|MQ-9 Reaper / Predator B|Surveillance / strike drone|240|50000|1000|0 aboard (remote 2)||about 3,800 lb external: Hellfire and guided bombs. Civil/CBP examples are unarmed
+Q1|Q|MQ-1 Predator / Gray Eagle|Surveillance / strike drone|150|29000|650|0 aboard (remote)||Hellfire on armed variants
+HRON|Q|IAI Heron|Surveillance drone|110|35000||0 aboard||Sensors
+# ---- helicopters common to police, medical and civil use
+AS50|H|Airbus H125 / AS350 AStar|Light helicopter (police, utility)|155|20000|340|1-2|5-6|Unarmed; cameras, searchlight, about 3,000 lb sling
+AS55|H|AS355 TwinStar|Light twin helicopter|150|13000|380|1-2|5|Unarmed
+AS65|H|AS365 Dauphin / MH-65 Dolphin|Medium helicopter / coast guard rescue|175|18000|350|2-4|10-12|Hoist; MH-65 may carry a gun and precision rifle
+EC20|H|EC120 Colibri|Light helicopter|150|17000|380|1|4|Unarmed
+EC30|H|Airbus H130 / EC130|Light helicopter (medical, tour)|155|23000|320|1|6-7|Unarmed
+EC35|H|Airbus H135 / EC135|Light twin (medical, police)|155|20000|340|1-2|6-7|Unarmed
+EC55|H|Airbus H155|Medium twin helicopter|175|15000|420|1-2|13|Unarmed
+EC75|H|Airbus H175|Medium twin helicopter|165|20000|600|2|16-18|Unarmed
+BK17|H|BK117 / H145|Light twin (medical, police)|145|18000|370|1-2|7-10|Unarmed
+B06|H|Bell 206 JetRanger / OH-58|Light helicopter|130|13500|370|1-2|4|Civil unarmed; armed OH-58 retired from US Army
+B407|H|Bell 407|Light helicopter (police, medical)|140|18700|330|1-2|5-6|Unarmed in public service
+B429|H|Bell 429|Light twin (police, medical)|150|20000|390|1-2|6-7|Unarmed
+B412|H|Bell 412|Medium twin utility|140|20000|370|1-2|13|Unarmed in public service
+B212|H|Bell 212|Medium twin utility|120|14000|230|1-2|13|Unarmed in public service
+B505|H|Bell 505|Light helicopter|125|18600|300|1|4|Unarmed
+H500|H|MD 500 / MD 530F|Light helicopter (police, military)|150|16000|230|1-2|3-4|Civil unarmed; military variants carry guns and rockets
+MD52|H|MD 520N|Light NOTAR helicopter (police)|135|14000|230|1-2|3-4|Unarmed
+MD60|H|MD 600N|Light NOTAR helicopter|135|14000|340|1-2|6-7|Unarmed
+EXPL|H|MD 900 Explorer|Light twin (police, medical)|140|17000|290|1-2|6-7|Unarmed
+A109|H|AW109|Light twin (police, medical)|165|19600|500|1-2|6-7|Unarmed in public service
+A119|H|AW119 Koala|Light single (police, medical)|150|15000|500|1|6-7|Unarmed
+A139|H|AW139|Medium twin (police, rescue, VIP)|165|20000|570|1-2|12-15|Unarmed in public service
+A169|H|AW169|Light-medium twin|165|15000|440|1-2|8-10|Unarmed
+A189|H|AW189|Medium twin (offshore, rescue)|165|20000|490|2|16-19|Unarmed
+S76|H|Sikorsky S-76|Medium twin (VIP, medical)|155|15000|400|2|12-13|Unarmed
+S92|H|Sikorsky S-92|Heavy twin (offshore, rescue, VIP)|165|15000|540|2|19|Unarmed
+S61|H|Sikorsky S-61 / SH-3|Heavy helicopter (fire, utility)|140|14700|450|2-3|28|Fire bucket or tank
+S64|H|Erickson S-64 Air-Crane|Heavy lift / fire helicopter|110|10000|200|2-3||about 20,000 lb; 2,650 US gal water
+R22|H|Robinson R22|Light piston helicopter|100|14000|200|1|1|Unarmed
+R44|H|Robinson R44|Light piston helicopter (news, police)|130|14000|300|1|3|Unarmed
+R66|H|Robinson R66|Light turbine helicopter|140|14000|350|1|4|Unarmed
+# ---- police, patrol and general aviation fixed wing
+C150|F|Cessna 150|Two seat trainer|110|14000|420|1|1|Unarmed
+C152|F|Cessna 152|Two seat trainer|110|14700|400|1|1|Unarmed
+C172|F|Cessna 172 Skyhawk|Light aircraft|125|14000|640|1|3|Unarmed
+C182|F|Cessna 182 Skylane|Light aircraft (police, patrol)|150|18000|900|1|3|Unarmed; cameras on patrol aircraft
+C206|F|Cessna 206 Stationair|Utility (police, patrol)|155|15700|700|1|5|Unarmed; surveillance sensors
+T206|F|Cessna Turbo 206|Utility (police, patrol)|170|27000|650|1|5|Unarmed; surveillance sensors
+C210|F|Cessna 210 Centurion|Light utility|200|23000|900|1|5|Unarmed
+C208|F|Cessna 208 Caravan|Turboprop utility / surveillance|185|25000|900|1-2|9-13|Usually unarmed; some military variants carry Hellfire
+P28A|F|Piper PA-28 Cherokee|Light aircraft|125|14000|500|1|3|Unarmed
+PA32|F|Piper PA-32|Light utility|150|16000|700|1|5-6|Unarmed
+PA46|F|Piper Malibu / Meridian|Pressurised single|260|30000|1000|1|5|Unarmed
+SR20|F|Cirrus SR20|Light aircraft|155|17500|600|1|3-4|Unarmed
+SR22|F|Cirrus SR22|Light aircraft|185|17500|1000|1|3-4|Unarmed
+S22T|F|Cirrus SR22T|Light turbo aircraft|215|25000|1000|1|3-4|Unarmed
+BE35|F|Beechcraft Bonanza V35|Light aircraft|180|18000|750|1|3-5|Unarmed
+BE36|F|Beechcraft Bonanza 36|Light aircraft|175|18500|900|1|5|Unarmed
+BE58|F|Beechcraft Baron|Light twin|200|20000|1300|1|5|Unarmed
+BE20|F|Beechcraft King Air 200|Turboprop (medical, patrol, transport)|310|35000|1600|1-2|7-13|Sensors on patrol variants; unarmed
+B350|F|Beechcraft King Air 350|Turboprop (patrol, surveillance)|310|35000|1800|1-2|9-11|Sensors on MC-12/patrol variants
+BE9L|F|Beechcraft King Air 90|Turboprop|230|30000|1100|1-2|6|Unarmed
+PC12|F|Pilatus PC-12 / U-28A|Turboprop (medical, police, special ops)|285|30000|1700|1-2|6-9|Sensors on U-28; unarmed
+TBM9|F|Daher TBM 900|Fast single turboprop|330|31000|1700|1|5-6|Unarmed
+DH8B|F|De Havilland Dash 8-200|Regional / patrol turboprop|290|25000|900|2|37-39|Sensors on patrol variants
+DHC6|F|DHC-6 Twin Otter|Utility turboprop|170|25000|700|2|19|Unarmed
+# ---- fire
+AT8T|F|Air Tractor AT-802|Fire tanker / agriculture|195|25000|700|1-2||about 800 US gal; AT-802U variants can be armed
+CL2T|F|Canadair CL-415|Water bomber|200|14700|1300|2|8|about 1,600 US gal scooped water
+RJ85|F|Avro RJ85|Jet fire tanker / airliner|420|35000|1500|2||about 3,000 US gal retardant as tanker
+B733|F|Boeing 737-300|Airliner / fire tanker|Mach 0.82|37000|2200|2|149|about 4,000 US gal as fire tanker
+S2T|F|Grumman S-2T Turbo Tracker|Fire tanker|270|||1||about 1,200 US gal retardant
+OV10|F|OV-10 Bronco|Fire lead / observation|250|24000|1200|1-2||Unarmed in fire service
+# ---- airliners and business jets
+B737|F|Boeing 737-700|Airliner|Mach 0.82|41000|3000|2|126-149|Unarmed (C-40 military transport)
+B738|F|Boeing 737-800|Airliner|Mach 0.82|41000|2900|2|162-189|Unarmed
+B739|F|Boeing 737-900|Airliner|Mach 0.82|41000|2900|2|178-220|Unarmed
+B38M|F|Boeing 737 MAX 8|Airliner|Mach 0.82|41000|3500|2|162-189|Unarmed
+A319|F|Airbus A319|Airliner|Mach 0.82|39800|3700|2|124-156|Unarmed
+A320|F|Airbus A320|Airliner|Mach 0.82|39800|3300|2|150-180|Unarmed
+A20N|F|Airbus A320neo|Airliner|Mach 0.82|39800|3400|2|150-194|Unarmed
+A321|F|Airbus A321|Airliner|Mach 0.82|39800|3200|2|185-236|Unarmed
+A21N|F|Airbus A321neo|Airliner|Mach 0.82|39800|3900|2|180-244|Unarmed
+A333|F|Airbus A330-300|Widebody airliner|Mach 0.86|41000|6300|2|277-440|Unarmed
+A332|F|Airbus A330-200 / MRTT|Widebody airliner / tanker|Mach 0.86|41000|7200|2-3|246-406|MRTT: about 245,000 lb fuel; unarmed
+B763|F|Boeing 767-300|Widebody airliner / cargo|Mach 0.86|43000|6000|2|218-351|Unarmed
+B77W|F|Boeing 777-300ER|Widebody airliner|Mach 0.89|43000|7300|2|365-550|Unarmed
+B789|F|Boeing 787-9|Widebody airliner|Mach 0.90|43000|7500|2|290-420|Unarmed
+MD11|F|McDonnell Douglas MD-11|Cargo|Mach 0.87|43000|3600|2||Unarmed
+E75L|F|Embraer 175|Regional jet|Mach 0.82|41000|2000|2|76-88|Unarmed
+CRJ7|F|Bombardier CRJ700|Regional jet|Mach 0.85|41000|1400|2|66-78|Unarmed
+CRJ9|F|Bombardier CRJ900|Regional jet|Mach 0.85|41000|1500|2|76-90|Unarmed
+C56X|F|Cessna Citation Excel|Business jet|440|45000|1800|2|7-9|Unarmed
+C680|F|Cessna Citation Sovereign|Business jet|460|47000|3000|2|9-12|Unarmed
+LJ35|F|Learjet 35 / C-21|Business jet / utility|470|45000|2000|2|8|Unarmed
+LJ45|F|Learjet 45|Business jet|465|51000|2000|2|8-9|Unarmed
+E55P|F|Embraer Phenom 300|Light business jet|465|45000|1900|1-2|6-10|Unarmed
+# ---- other
+BALL|L|Balloon|Lighter than air||||1||
+GLID|F|Glider|Unpowered aircraft||||1-2||
+ULAC|F|Ultralight|Ultralight aircraft||||1|1|
+GYRO|H|Gyrocopter|Autogyro||||1|1|
+DRON|Q|Unmanned aircraft|Drone||||0 aboard||

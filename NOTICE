@@ -1,0 +1,48 @@
+SkyWatch for ATAK
+=================
+
+SkyWatch is distributed under the GNU General Public License, version 2 or (at your option) any
+later version (see LICENSE and licenses/GPL-2.0.txt). It contains third-party code that is
+compiled into the plugin's native library (libskywatch_rtl.so) and Java data that is bundled as
+assets. Complete corresponding source for everything in the plugin is in this source package.
+
+Bundled native code
+-------------------
+1. librtlsdr, from the RTL-SDR Blog fork of rtl-sdr
+   Source:    https://github.com/rtlsdrblog/rtl-sdr-blog
+   Commit:    67d4a4ed54e964be128a69c05bf95625a16c52d2
+   License:   GNU General Public License, version 2 or later (licenses/GPL-2.0.txt)
+   Copyright: Steve Markgraf, Dimitri Stolnikov, Hoernchen, Kyle Keen, Rafael Micro, Elonics,
+              Fitipower, FCI, RTL-SDR Blog and other contributors (see
+              app/src/main/cpp/third_party/rtl-sdr-blog/AUTHORS and the file headers).
+   Changes:   SkyWatch added rtlsdr_open_fd() so a dongle already opened by Android can be used
+              (src/librtlsdr.c and include/rtl-sdr.h). The exact changes are in
+              app/src/main/cpp/third_party/rtl-sdr-blog/SKYWATCH-CHANGES.patch; the changed
+              file carries a notice saying it was modified.
+
+2. libusb 1.0.27
+   Source:    https://github.com/libusb/libusb (tag v1.0.27)
+   Commit:    d52e355daa09f17ce64819122cb067b8a2ee0d4b
+   License:   GNU Lesser General Public License, version 2.1 or later (licenses/LGPL-2.1.txt)
+   Copyright: Daniel Drake, Peter Stuge, Hans de Goede, Nathan Hjelm, Tormod Volden, Xiaofan
+              Chen, Pete Batard, Chris Dickens and others (app/src/main/cpp/third_party/libusb/AUTHORS).
+   Changes:   none; the files are unmodified copies of the listed sources and are built with the
+              Android configuration that libusb supplies (android/config.h).
+   Replacing libusb: libusb is built as a static library inside libskywatch_rtl.so. The complete
+   source of the plugin, including the build files (app/src/main/cpp/Android.mk), is provided so
+   that you can modify libusb and rebuild the plugin.
+
+Bundled data
+------------
+- Aircraft database (aircraft.dat): tar1090-db and sdr-enthusiasts/plane-alert-db, under their
+  licenses (plane-alert-db is ODbL). See README.md, "Data credits".
+- Type pictures (assets/photos): from Wikimedia Commons under the license and author named in
+  assets/photos/credits.tsv for each picture (public domain, CC0, CC BY, CC BY-SA, OGL).
+
+Source offer
+------------
+Anyone who receives the SkyWatch plugin (the APK) is entitled to its complete corresponding
+source under the licenses above. The source package this file came in provides it. If you
+distribute the APK, distribute this source package with it or give the same offer in writing.
+
+Not legal advice: whoever distributes SkyWatch is responsible for their own compliance.

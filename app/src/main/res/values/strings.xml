@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- App -->
+    <string name="app_name">SkyWatch</string>
+    <!-- description -->
+    <string name="app_desc">Live aircraft from an RTL-SDR receiver or free online feeds, with geofence and approach alerts</string>
+
+
+
+
+</resources>

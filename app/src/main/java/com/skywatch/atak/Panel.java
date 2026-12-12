@@ -1,0 +1,1753 @@
+package com.skywatch.atak;
+
+import android.app.AlertDialog;
+import android.content.Context;
+import android.content.Intent;
+import android.graphics.Color;
+import android.util.Log;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.CheckBox;
+import android.widget.EditText;
+import android.widget.HorizontalScrollView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import com.atakmap.android.dropdown.DropDown;
+import com.atakmap.android.dropdown.DropDownReceiver;
+import com.atakmap.android.maps.MapEvent;
+import com.atakmap.android.maps.MapEventDispatcher;
+import com.atakmap.android.maps.MapView;
+import com.atakmap.android.toolbar.widgets.TextContainer;
+import com.atakmap.coremap.maps.coords.GeoPoint;
+import com.atakmap.map.CameraController;
+import com.skywatch.atak.core.Aircraft;
+import com.skywatch.atak.core.AircraftDb;
+import com.skywatch.atak.core.AlertEngine;
+import com.skywatch.atak.core.Category;
+import com.skywatch.atak.core.Config;
+import com.skywatch.atak.core.Geo;
+import com.skywatch.atak.core.Limits;
+import com.skywatch.atak.core.TypeTable;
+
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Date;
+import java.util.List;
+import java.util.Locale;
+
+/** The side panel. */
+public final class Panel extends DropDownReceiver implements DropDown.OnStateListener, Engine.Listener {
+    public static final String SHOW = "com.skywatch.atak.SHOW";
+    private static final String[] TABS = { "Aircraft", "Alerts", "Watch", "Zones", "Types", "Setup", "Manual" };
+    private static final String[] AFF_NAMES = { "Friendly", "Hostile", "Neutral", "Unknown" };
+    private static final char[] AFF = { 'f', 'h', 'n', 'u' };
+    private static final int[] RING_COLORS = { 0xFFF44336, 0xFFFF9800, 0xFFFFEB3B, 0xFF4CAF50, 0xFF03A9F4,
+            0xFFE040FB, 0xFFFFFFFF };
+    private static final String[] COLOR_NAMES = { "Red", "Orange", "Yellow", "Green", "Blue", "Purple", "White" };
+
+    private final Engine engine;
+    private final Ui ui;
+    private final LinearLayout root, tabs, content;
+    private final ScrollView scroll;
+    private int tab;
+    private int detail = -1;
+    private int manualSection = -1;
+    /** Setup sections the user has opened; kept across redraws. */
+    private final java.util.Set<String> openSections = new java.util.HashSet<String>();
+    private boolean open;
+    private long lastDraw;
+    private TextView liveStatus;
+    private boolean picking;
+
+    Panel(MapView mapView, Engine engine) {
+        super(mapView);
+        this.engine = engine;
+        ui = new Ui(mapView.getContext());
+        root = ui.column();
+        root.setBackgroundColor(Ui.BG);
+        tabs = ui.row();
+        final HorizontalScrollView hs = new HorizontalScrollView(ui.c);
+        hs.setHorizontalScrollBarEnabled(false);
+        hs.addView(tabs);
+        root.addView(hs);
+        // a thin line under the tabs shows how far they scroll, so the last tabs (Manual) are easy to find
+        final View bar = new View(ui.c) {
+            private final android.graphics.Paint paint = new android.graphics.Paint();
+
+            @Override
+            protected void onDraw(android.graphics.Canvas canvas) {
+                View inner = hs.getChildAt(0);
+                int total = inner == null ? 0 : inner.getWidth(), view = hs.getWidth(), w = getWidth(), h = getHeight();
+                if (total <= view || view <= 0 || w <= 0)
+                    return;
+                paint.setColor(0x33FFFFFF);
+                canvas.drawRect(0, 0, w, h, paint);
+                float thumb = w * (float) view / total;
+                float x = (w - thumb) * hs.getScrollX() / (total - view);
+                paint.setColor(0xFF8FC4FF);
+                canvas.drawRect(x, 0, x + thumb, h, paint);
+            }
+        };
+        root.addView(bar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ui.dp(3)));
+        hs.setOnScrollChangeListener(new View.OnScrollChangeListener() {
+            @Override
+            public void onScrollChange(View v, int sx, int sy, int ox, int oy) {
+                bar.invalidate();
+            }
+        });
+        hs.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+            @Override
+            public void onLayoutChange(View v, int l, int t, int r, int b, int ol, int ot, int or, int ob) {
+                bar.invalidate();
+            }
+        });
+        scroll = new ScrollView(ui.c);
+        content = ui.column();
+        content.setPadding(ui.dp(8), ui.dp(4), ui.dp(8), ui.dp(24));
+        scroll.addView(content);
+        root.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+    }
+
+    @Override
+    public void onReceive(Context context, Intent intent) {
+        if (!SHOW.equals(intent.getAction()))
+            return;
+        if (!isVisible()) {
+            showDropDown(root, HALF_WIDTH, FULL_HEIGHT, FULL_WIDTH, HALF_HEIGHT, false, this);
+        }
+        open = true;
+        draw();
+        engine.setListener(this);
+        adviseBackground();
+    }
+
+    @Override
+    protected void disposeImpl() {
+        endPick();
+        engine.setListener(null);
+    }
+
+    @Override
+    public void onDropDownSelectionRemoved() {
+    }
+
+    @Override
+    public void onDropDownClose() {
+        open = false;
+    }
+
+    @Override
+    public void onDropDownSizeChanged(double width, double height) {
+    }
+
+    @Override
+    public void onDropDownVisible(boolean v) {
+        open = v;
+        if (v)
+            draw();
+    }
+
+    @Override
+    public void onTick() {
+        if (!open)
+            return;
+        if (liveStatus != null)
+            liveStatus.setText(statusText());
+        long now = System.currentTimeMillis();
+        // only the live lists redraw by themselves; forms stay put while being used
+        if ((tab == 0 && detail < 0 || tab == 1) && now - lastDraw >= 3000)
+            draw();
+    }
+
+    private void go(int t) {
+        tab = t;
+        detail = -1;
+        manualSection = -1;
+        engine.select(-1);
+        draw();
+        scroll.scrollTo(0, 0);
+    }
+
+    private View.OnClickListener tabClick(final int t) {
+        return new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                go(t);
+            }
+        };
+    }
+
+    private void draw() {
+        lastDraw = System.currentTimeMillis();
+        tabs.removeAllViews();
+        for (int i = 0; i < TABS.length; i++) {
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+            p.setMargins(ui.dp(2), ui.dp(4), ui.dp(2), ui.dp(4));
+            tabs.addView(ui.pill(TABS[i], i == tab, tabClick(i)), p);
+        }
+        content.removeAllViews();
+        liveStatus = null;
+        try {
+            if (tab == 0 && detail >= 0)
+                drawDetail();
+            else if (tab == 0)
+                drawAircraft();
+            else if (tab == 1)
+                drawAlerts();
+            else if (tab == 2)
+                drawWatch();
+            else if (tab == 3)
+                drawZones();
+            else if (tab == 4)
+                drawTypes();
+            else if (tab == 5)
+                drawSetup();
+            else
+                drawManual();
+        } catch (RuntimeException e) {
+            Log.e("SkyWatch", "panel", e);
+            ui.note(content, "Display error: " + e);
+        }
+    }
+
+    private static int a0(Engine.View v) {
+        return v.a.icao;
+    }
+
+    private void toast(String s) {
+        Toast.makeText(ui.c, s, Toast.LENGTH_LONG).show();
+    }
+
+    private void saved() {
+        engine.save();
+        draw();
+    }
+
+    private boolean advised;
+
+    private void sourcesChanged() {
+        engine.save();
+        engine.restartSources();
+        draw();
+    }
+
+    /** Once, the first time SkyWatch is opened: suggests letting ATAK run in the background. */
+    private void adviseBackground() {
+        final Config c = engine.config;
+        if (advised || c.backgroundAsked || engine.keepAlive.batteryExempt())
+            return;
+        advised = true;
+        c.backgroundAsked = true;
+        engine.save();
+        ui.advise("Keep ATAK running",
+                "Android stops apps that run in the background, and with the screen off or ATAK in the "
+                        + "background that can end reception or close ATAK, especially on a long drive.\n\n"
+                        + "Open ATAK's settings page now? Tap Battery there and choose Unrestricted. You can do "
+                        + "this later from Setup, Keeping reception running. SkyWatch also keeps the processor "
+                        + "awake while it is receiving.",
+                "Open settings", "Not now", new Ui.Agreed() {
+                    @Override
+                    public void accept(boolean doNotShow) {
+                        c.keepPromptOff = doNotShow;
+                        engine.save();
+                        toast(engine.keepAlive.requestExemption());
+                    }
+                }, new Ui.Agreed() {
+                    @Override
+                    public void accept(boolean doNotShow) {
+                        c.keepPromptOff = doNotShow;
+                        engine.save();
+                    }
+                });
+    }
+
+    private static String affName(char c) {
+        for (int i = 0; i < AFF.length; i++)
+            if (AFF[i] == c)
+                return AFF_NAMES[i];
+        return "Category default";
+    }
+
+    private String statusText() {
+        String centre = "SELF".equals(engine.config.centerMode) ? "my position"
+                : "MAP".equals(engine.config.centerMode) ? "map centre" : "pinned point";
+        return engine.sourceStatus() + "\nCentre: " + centre
+                + (engine.center == null ? " (not available yet)" : "") + (engine.config.muted ? "\nALERTS MUTED" : "");
+    }
+
+    // ------------------------------------------------------------ consent
+
+    private void enableOnline() {
+        final Config c = engine.config;
+        final Runnable on = new Runnable() {
+            @Override
+            public void run() {
+                c.onlineAccepted = true;
+                c.online = true;
+                sourcesChanged();
+            }
+        };
+        if (c.onlineAccepted && c.onlineNoWarn) {
+            on.run();
+            return;
+        }
+        ui.consent("Online tracking sends information out",
+                "While online tracking is on, SkyWatch repeatedly sends the following to adsb.fi and/or "
+                        + "adsb.lol, which are run by third parties:\n\n"
+                        + "- the centre of your search area, rounded to about 1 km. With the centre set to "
+                        + "My position, this is roughly where you are.\n"
+                        + "- the search radius.\n"
+                        + "- your IP address and the app name, as with any internet request.\n\n"
+                        + "These services may log what they receive. Do not use online tracking if revealing "
+                        + "your location or interest in an area would be a risk. A local receiver needs no "
+                        + "online queries.",
+                new Ui.Agreed() {
+                    @Override
+                    public void accept(boolean doNotShow) {
+                        c.onlineNoWarn = doNotShow;
+                        on.run();
+                    }
+                });
+    }
+
+    private void downloadDatabase() {
+        final Config c = engine.config;
+        final Runnable go = new Runnable() {
+            @Override
+            public void run() {
+                engine.updateDatabaseOnline();
+                draw();
+            }
+        };
+        if (c.dbNoWarn) {
+            go.run();
+            return;
+        }
+        ui.consent("Database download uses the internet",
+                "SkyWatch will download about 10 MB from raw.githubusercontent.com (the tar1090-db aircraft "
+                        + "database and the plane-alert-db list), which is run by a third party. The server sees "
+                        + "your IP address and the app name, as with any internet request. Nothing about your "
+                        + "location or your aircraft is sent.",
+                new Ui.Agreed() {
+                    @Override
+                    public void accept(boolean doNotShow) {
+                        c.dbNoWarn = doNotShow;
+                        engine.save();
+                        go.run();
+                    }
+                });
+    }
+
+    private void checkUpdate() {
+        final Config c = engine.config;
+        final Runnable go = new Runnable() {
+            @Override
+            public void run() {
+                engine.checkForUpdate(Sources.VERSION);
+                draw();
+            }
+        };
+        if (c.updateNoWarn) {
+            go.run();
+            return;
+        }
+        ui.consent("Update check uses the internet",
+                "SkyWatch will read one small file from raw.githubusercontent.com (the SkyWatch project page "
+                        + "on GitHub, run by a third party) to see whether a newer version exists. The server sees "
+                        + "your IP address and the app name and version, as with any internet request. Nothing "
+                        + "about your location or your aircraft is sent, and nothing is installed.",
+                new Ui.Agreed() {
+                    @Override
+                    public void accept(boolean doNotShow) {
+                        c.updateNoWarn = doNotShow;
+                        engine.save();
+                        go.run();
+                    }
+                });
+    }
+
+    private void enableRoutes() {
+        final Config c = engine.config;
+        final Runnable on = new Runnable() {
+            @Override
+            public void run() {
+                c.routeAccepted = true;
+                c.routeLookup = true;
+                sourcesChanged();
+            }
+        };
+        if (c.routeAccepted && c.routeNoWarn) {
+            on.run();
+            return;
+        }
+        ui.consent("Route lookup sends information out",
+                "While route lookup is on, SkyWatch sends airline-style callsigns of aircraft it receives "
+                        + "(some military callsigns look the same) to adsbdb.com, a third party. It also sees "
+                        + "your IP address. The callsigns can suggest which area you are watching. This applies "
+                        + "even if the aircraft came from your own receiver.",
+                new Ui.Agreed() {
+                    @Override
+                    public void accept(boolean doNotShow) {
+                        c.routeNoWarn = doNotShow;
+                        on.run();
+                    }
+                });
+    }
+
+    // ------------------------------------------------------------ aircraft
+
+    private void drawAircraft() {
+        liveStatus = ui.text(content, statusText(), 12, Ui.DIM, false);
+        if (engine.config.running && !engine.config.online && "OFF".equals(engine.config.local))
+            ui.buttons(content, option("Turn on online tracking", true, new Runnable() {
+                @Override
+                public void run() {
+                    enableOnline();
+                }
+            }));
+        List<Engine.View> list = engine.views;
+        ui.heading(content, list.size() + " aircraft");
+        int shown = 0;
+        for (final Engine.View v : list) {
+            if (shown++ >= 80) {
+                ui.note(content, "Showing the first 80. All are on the map.");
+                break;
+            }
+            Aircraft a = v.a;
+            LinearLayout card = ui.card(content, v.category.color, new View.OnClickListener() {
+                @Override
+                public void onClick(View x) {
+                    detail = v.a.icao;
+                    engine.select(detail);
+                    draw();
+                    scroll.scrollTo(0, 0);
+                }
+            });
+            String head = (v.watch != null ? "* " : "") + a.label();
+            if (a.reg.length() > 0 && !a.reg.equals(a.label()))
+                head += "  " + a.reg;
+            ui.text(card, head, 15, Color.WHITE, true);
+            TypeTable.Info t = engine.types.get(a.typeCode);
+            String what = t != null ? t.name : a.desc.length() > 0 ? a.desc : a.typeCode;
+            ui.text(card, v.category.title + (what.length() > 0 ? " - " + what : ""), 13, v.category.color, false);
+            StringBuilder s = new StringBuilder();
+            if (!Double.isNaN(v.distance))
+                s.append(engine.config.distance(v.distance)).append(' ').append(Geo.compass(v.bearing)).append("  ");
+            else if (!a.hasPosition())
+                s.append("no position  ");
+            if (!Double.isNaN(a.altFt))
+                s.append(a.onGround ? "ground" : Math.round(a.altFt) + " ft").append("  ");
+            if (!Double.isNaN(a.speedKt))
+                s.append(Math.round(a.speedKt)).append(" kt");
+            ui.note(card, s.toString());
+            if (t != null)
+                ui.note(card, "Max " + t.maxKt + (t.maxKt.startsWith("Mach") ? "" : " kt")
+                        + (t.ceilingFt.length() > 0 ? ", ceiling " + t.ceilingFt + " ft" : "")
+                        + (t.crew.length() > 0 ? ", crew " + t.crew : ""));
+            if (AlertEngine.emergency(a.squawk) != null)
+                ui.text(card, "SQUAWK " + a.squawk + " " + AlertEngine.emergency(a.squawk), 13, 0xFFFF5252, true);
+            if (v.prediction != null)
+                ui.text(card, "Approaching: " + AlertEngine.clock(v.prediction.secondsToEntry), 13, 0xFFFFAB40, true);
+            else if (v.routeNote != null)
+                ui.text(card, v.routeNote, 12, 0xFFFFAB40, false);
+        }
+    }
+
+    private Engine.View find(int icao) {
+        Aircraft a = engine.store.get(icao);
+        return a == null ? null : engine.view(a, System.currentTimeMillis());
+    }
+
+    private void drawDetail() {
+        final Engine.View v = find(detail);
+        ui.buttons(content, ui.pill("Back", false, tabClick(0)), ui.pill("Refresh", false, new View.OnClickListener() {
+            @Override
+            public void onClick(View x) {
+                draw();
+            }
+        }));
+        if (v == null) {
+            ui.note(content, "This aircraft is no longer being received.");
+            return;
+        }
+        final Aircraft a = v.a;
+        ui.text(content, a.label(), 20, Color.WHITE, true);
+        engine.photos.addTo(ui, content, a.typeCode);
+        ui.buttons(content, ui.pill("Show on map", true, new View.OnClickListener() {
+            @Override
+            public void onClick(View x) {
+                if (!Double.isNaN(v.lat)) {
+                    engine.highlight(a0(v));
+                    CameraController.Programmatic.panTo(getMapView().getRenderer3(), new GeoPoint(v.lat, v.lon), true);
+                }
+            }
+        }), ui.pill("Send to team", false, new View.OnClickListener() {
+            @Override
+            public void onClick(View x) {
+                engine.share(v);
+                toast("Sent to team");
+            }
+        }));
+        ui.buttons(content, ui.pill("Clear highlight", false, new View.OnClickListener() {
+            @Override
+            public void onClick(View x) {
+                engine.clearHighlight();
+                toast("Highlight cleared");
+            }
+        }));
+        ui.buttons(content, ui.pill("Watch this aircraft", false, new View.OnClickListener() {
+            @Override
+            public void onClick(View x) {
+                addWatch(a.reg.length() > 0 ? new Config.Watch(Config.WatchKind.TAIL, a.reg)
+                        : new Config.Watch(Config.WatchKind.HEX, a.hex()));
+            }
+        }), ui.pill("Watch this type", false, new View.OnClickListener() {
+            @Override
+            public void onClick(View x) {
+                if (a.typeCode.length() == 0)
+                    toast("Type unknown");
+                else
+                    addWatch(new Config.Watch(Config.WatchKind.TYPE, a.typeCode));
+            }
+        }));
+        final boolean following = engine.isFollowing(a.icao);
+        ui.buttons(content, ui.pill(following ? "Stop following" : "Follow beyond range", following,
+                new View.OnClickListener() {
+                    @Override
+                    public void onClick(View x) {
+                        if (following)
+                            engine.unfollow(a.icao);
+                        else
+                            engine.follow(a.icao, false);
+                        draw();
+                    }
+                }));
+        if (!following && !engine.config.online)
+            ui.note(content, "Following beyond range needs online tracking. A receiver only hears aircraft within "
+                    + "its own range.");
+        ui.text(content, engine.details(v), 14, Color.WHITE, false).setTextIsSelectable(true);
+    }
+
+    // ------------------------------------------------------------ alerts
+
+    private void drawAlerts() {
+        ui.buttons(content, ui.pill(engine.config.muted ? "Unmute" : "Mute", engine.config.muted,
+                new View.OnClickListener() {
+                    @Override
+                    public void onClick(View x) {
+                        if (engine.config.muted) {
+                            engine.config.muted = false;
+                            saved();
+                            return;
+                        }
+                        ui.confirm("Mute alerts?",
+                                "No vibration or tone for any alert, including emergency squawks, until you unmute.",
+                                "Mute", new Runnable() {
+                                    @Override
+                                    public void run() {
+                                        engine.config.muted = true;
+                                        saved();
+                                    }
+                                });
+                    }
+                }), ui.pill("Clear", false, new View.OnClickListener() {
+                    @Override
+                    public void onClick(View x) {
+                        ui.confirm("Clear alerts?",
+                                "This erases the alert list and removes SkyWatch notifications and approach lines.",
+                                "Clear", new Runnable() {
+                                    @Override
+                                    public void run() {
+                                        engine.log.clear();
+                                        engine.clearApproachLines();
+                                        engine.alerter.clearNotifications();
+                                        draw();
+                                    }
+                                });
+                    }
+                }));
+        ui.buttons(content, ui.pill("Phone notifications " + (engine.config.notifications ? "ON" : "OFF"),
+                engine.config.notifications, new View.OnClickListener() {
+                    @Override
+                    public void onClick(View x) {
+                        if (!engine.config.notifications) {
+                            engine.config.notifications = true;
+                            saved();
+                            return;
+                        }
+                        ui.confirm("Turn off phone notifications?",
+                                "SkyWatch will stop posting notifications and remove the ones already showing.",
+                                "Turn off", new Runnable() {
+                                    @Override
+                                    public void run() {
+                                        engine.config.notifications = false;
+                                        engine.alerter.clearNotifications();
+                                        saved();
+                                    }
+                                });
+                    }
+                }), ui.pill("Emergency alerts " + (engine.config.emergencyEnabled ? "ON" : "OFF"),
+                        engine.config.emergencyEnabled, new View.OnClickListener() {
+                            @Override
+                            public void onClick(View x) {
+                                if (!engine.config.emergencyEnabled) {
+                                    engine.config.emergencyEnabled = true;
+                                    saved();
+                                    return;
+                                }
+                                ui.confirm("Turn off emergency alerts?",
+                                        "No alerts for squawks 7500, 7600 or 7700 until you turn them back on.",
+                                        "Turn off", new Runnable() {
+                                            @Override
+                                            public void run() {
+                                                engine.config.emergencyEnabled = false;
+                                                saved();
+                                            }
+                                        });
+                            }
+                        }));
+        ui.buttons(content, ui.pill("Respect do-not-disturb " + (engine.config.respectDnd ? "ON" : "OFF"),
+                engine.config.respectDnd, new View.OnClickListener() {
+                    @Override
+                    public void onClick(View x) {
+                        if (!engine.config.respectDnd) {
+                            engine.config.respectDnd = true;
+                            saved();
+                            return;
+                        }
+                        ui.confirm("Turn off respect for do-not-disturb?",
+                                "SkyWatch alerts will vibrate and sound even when the phone is in do-not-disturb mode.",
+                                "Turn off", new Runnable() {
+                                    @Override
+                                    public void run() {
+                                        engine.config.respectDnd = false;
+                                        saved();
+                                    }
+                                });
+                    }
+                }));
+        ui.note(content, "Mute silences vibration and tone; notifications are posted silently. With respect for "
+                + "do-not-disturb on, the phone's do-not-disturb mode silences alert vibration and tones too.");
+        if (engine.approachLines() > 0)
+            ui.buttons(content, option("Clear approach lines (" + engine.approachLines() + ")", false, new Runnable() {
+                @Override
+                public void run() {
+                    ui.confirm("Clear approach lines?", "This removes the lasting approach lines from the map.",
+                            "Clear", new Runnable() {
+                                @Override
+                                public void run() {
+                                    engine.clearApproachLines();
+                                    draw();
+                                }
+                            });
+                }
+            }));
+        if (engine.log.isEmpty())
+            ui.note(content, "No alerts yet.");
+        SimpleDateFormat f = new SimpleDateFormat("HH:mm:ss", Locale.US);
+        for (final AlertEngine.Event e : engine.log) {
+            int color = e.kind == AlertEngine.Kind.EMERGENCY ? 0xFFFF1744
+                    : e.kind == AlertEngine.Kind.RING ? 0xFFFF9800
+                            : e.kind == AlertEngine.Kind.APPROACH ? 0xFFFFEB3B : Ui.ACCENT;
+            LinearLayout card = ui.card(content, color, new View.OnClickListener() {
+                @Override
+                public void onClick(View x) {
+                    tab = 0;
+                    detail = e.icao;
+                    engine.select(detail);
+                    draw();
+                }
+            });
+            ui.text(card, f.format(new Date(e.time)) + "  " + e.title, 13, Color.WHITE, true);
+            ui.note(card, e.text);
+        }
+    }
+
+    // ------------------------------------------------------------ watchlist
+
+    private void addWatch(final Config.Watch w) {
+        String[] items = { "Category default", "Friendly", "Hostile", "Neutral", "Unknown" };
+        ui.choose("Map symbol for " + w.value, items, new Ui.Index() {
+            @Override
+            public void accept(int i) {
+                w.affiliation = i == 0 ? 0 : AFF[i - 1];
+                engine.config.watches.add(0, w);
+                saved();
+                toast("Added to watchlist");
+            }
+        });
+    }
+
+    private void drawWatch() {
+        ui.note(content, "Watched aircraft are always shown, listed first and included in every ring.");
+        ui.buttons(content, ui.pill("Add entry", true, new View.OnClickListener() {
+            @Override
+            public void onClick(View x) {
+                final Config.WatchKind[] kinds = Config.WatchKind.values();
+                String[] names = new String[kinds.length];
+                for (int i = 0; i < kinds.length; i++)
+                    names[i] = kinds[i].title;
+                ui.choose("Watch by", names, new Ui.Index() {
+                    @Override
+                    public void accept(final int k) {
+                        ui.ask(kinds[k].title, "", false, new Ui.Text() {
+                            @Override
+                            public void accept(String s) {
+                                if (s.length() > 0)
+                                    addWatch(new Config.Watch(kinds[k], s));
+                            }
+                        });
+                    }
+                });
+            }
+        }), ui.pill("Search database", false, new View.OnClickListener() {
+            @Override
+            public void onClick(View x) {
+                ui.ask("Tail number, hex, type or operator", "", false, new Ui.Text() {
+                    @Override
+                    public void accept(String s) {
+                        search(s);
+                    }
+                });
+            }
+        }));
+        ui.buttons(content, ui.pill("Look up a type", false, new View.OnClickListener() {
+            @Override
+            public void onClick(View x) {
+                ui.ask("Type code or name (e.g. H60, Cessna)", "", false, new Ui.Text() {
+                    @Override
+                    public void accept(String s) {
+                        lookup(s);
+                    }
+                });
+            }
+        }));
+        if (engine.config.watches.isEmpty())
+            ui.note(content, "The watchlist is empty.");
+        for (final Config.Watch w : engine.config.watches) {
+            LinearLayout card = ui.card(content, w.enabled ? Ui.ACCENT : 0xFF555555, new View.OnClickListener() {
+                @Override
+                public void onClick(View x) {
+                    editWatch(w);
+                }
+            });
+            ui.text(card, w.value, 15, Color.WHITE, true);
+            ui.note(card, w.kind.title + " - " + affName(w.affiliation) + (w.detectAlert ? " - alert when detected" : "")
+                    + (w.enabled ? "" : " - OFF"));
+        }
+    }
+
+    private CheckBox check(LinearLayout l, String label, boolean value) {
+        CheckBox b = new CheckBox(ui.c);
+        b.setText(label);
+        b.setChecked(value);
+        l.addView(b);
+        return b;
+    }
+
+    private void editWatch(final Config.Watch w) {
+        LinearLayout l = ui.column();
+        final EditText value = ui.field(l, w.kind.title, w.value, false);
+        final CheckBox on = check(l, "Enabled", w.enabled);
+        final CheckBox detect = check(l, "Alert as soon as it is detected", w.detectAlert);
+        final char[] aff = { w.affiliation };
+        final TextView[] b = new TextView[1];
+        b[0] = ui.pill("Symbol: " + affName(aff[0]), false, new View.OnClickListener() {
+            @Override
+            public void onClick(View x) {
+                ui.choose("Map symbol", new String[] { "Category default", "Friendly", "Hostile", "Neutral", "Unknown" },
+                        new Ui.Index() {
+                            @Override
+                            public void accept(int i) {
+                                aff[0] = i == 0 ? 0 : AFF[i - 1];
+                                b[0].setText("Symbol: " + affName(aff[0]));
+                            }
+                        });
+            }
+        });
+        l.addView(b[0]);
+        ui.form("Watch entry", l, new Runnable() {
+            @Override
+            public void run() {
+                w.value = value.getText().toString().trim().toUpperCase(Locale.US);
+                w.enabled = on.isChecked();
+                w.detectAlert = detect.isChecked();
+                w.affiliation = aff[0];
+                saved();
+            }
+        }, "Delete", new Runnable() {
+            @Override
+            public void run() {
+                engine.config.watches.remove(w);
+                saved();
+            }
+        });
+    }
+
+    private void search(final String q) {
+        final AircraftDb db = engine.database();
+        if (db == null) {
+            toast(engine.dbStatus);
+            return;
+        }
+        toast("Searching...");
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                List<AircraftDb.Record> found = new ArrayList<AircraftDb.Record>();
+                String error = null;
+                try {
+                    found = db.search(q, 40);
+                } catch (Exception e) {
+                    error = Sources.brief(e);
+                }
+                final List<AircraftDb.Record> result = found;
+                final String failure = error;
+                getMapView().post(new Runnable() {
+                    @Override
+                    public void run() {
+                        showResults(result, failure);
+                    }
+                });
+            }
+        }, "SkyWatch-search").start();
+    }
+
+    private void showResults(final List<AircraftDb.Record> found, String failure) {
+        if (failure != null || found.isEmpty()) {
+            toast(failure != null ? "Search failed: " + failure : "Nothing found");
+            return;
+        }
+        String[] items = new String[found.size()];
+        for (int i = 0; i < items.length; i++) {
+            AircraftDb.Record r = found.get(i);
+            Aircraft a = new Aircraft(r.icao);
+            items[i] = (r.reg.length() > 0 ? r.reg : a.hex()) + "  " + r.type + "\n" + r.desc
+                    + (r.operator.length() > 0 ? " - " + r.operator : "");
+        }
+        ui.choose("Tap to add to the watchlist", items, new Ui.Index() {
+            @Override
+            public void accept(int i) {
+                AircraftDb.Record r = found.get(i);
+                addWatch(new Config.Watch(Config.WatchKind.HEX, new Aircraft(r.icao).hex()));
+            }
+        });
+    }
+
+    // ------------------------------------------------------------ zones
+
+    private View.OnClickListener centre(final String mode) {
+        return new View.OnClickListener() {
+            @Override
+            public void onClick(View x) {
+                engine.config.centerMode = mode;
+                engine.centerChanged();
+                draw();
+            }
+        };
+    }
+
+    private void pin(double lat, double lon) {
+        engine.config.fixedLat = lat;
+        engine.config.fixedLon = lon;
+        engine.config.centerMode = "FIXED";
+        engine.centerChanged();
+        draw();
+    }
+
+    private void endPick() {
+        if (!picking)
+            return;
+        picking = false;
+        getMapView().getMapEventDispatcher().popListeners();
+        TextContainer.getInstance().closePrompt();
+    }
+
+    private void pickPoint() {
+        if (picking) {
+            endPick();
+            draw();
+            return;
+        }
+        picking = true;
+        final MapEventDispatcher d = getMapView().getMapEventDispatcher();
+        d.pushListeners();
+        d.clearListeners(MapEvent.MAP_CLICK);
+        d.clearListeners(MapEvent.ITEM_CLICK);
+        TextContainer.getInstance().displayPrompt("SkyWatch: tap the new centre point");
+        MapEventDispatcher.MapEventDispatchListener l = new MapEventDispatcher.MapEventDispatchListener() {
+            @Override
+            public void onMapEvent(MapEvent event) {
+                if (!picking)
+                    return;
+                GeoPoint p = null;
+                if (event.getItem() instanceof com.atakmap.android.maps.PointMapItem)
+                    p = ((com.atakmap.android.maps.PointMapItem) event.getItem()).getPoint();
+                else if (event.getPointF() != null)
+                    p = getMapView().inverseWithElevation(event.getPointF().x, event.getPointF().y).get();
+                endPick();
+                if (p != null && p.isValid())
+                    pin(p.getLatitude(), p.getLongitude());
+            }
+        };
+        d.addMapEventListener(MapEvent.MAP_CLICK, l);
+        d.addMapEventListener(MapEvent.ITEM_CLICK, l);
+        draw();
+    }
+
+    private void drawZones() {
+        final Config c = engine.config;
+        ui.heading(content, "Centre of the rings and searched area").setTag("section");
+        ui.buttons(content, ui.pill("My position", "SELF".equals(c.centerMode), centre("SELF")),
+                ui.pill("Follow map centre", "MAP".equals(c.centerMode), centre("MAP")));
+        ui.buttons(content, ui.pill("Pin map centre", false, new View.OnClickListener() {
+            @Override
+            public void onClick(View x) {
+                GeoPoint p = getMapView().getCenterPoint().get();
+                pin(p.getLatitude(), p.getLongitude());
+            }
+        }), ui.pill(picking ? "Cancel tap" : "Tap a point", picking, new View.OnClickListener() {
+            @Override
+            public void onClick(View x) {
+                pickPoint();
+            }
+        }), ui.pill("Type lat, lon", false, new View.OnClickListener() {
+            @Override
+            public void onClick(View x) {
+                ui.ask("Latitude, longitude (decimal)",
+                        Double.isNaN(c.fixedLat) ? "" : c.fixedLat + ", " + c.fixedLon, false, new Ui.Text() {
+                            @Override
+                            public void accept(String s) {
+                                String[] p = s.split("[ ,;]+");
+                                try {
+                                    double lat = Double.parseDouble(p[0]), lon = Double.parseDouble(p[1]);
+                                    if (Math.abs(lat) > 90 || Math.abs(lon) > 180)
+                                        throw new NumberFormatException();
+                                    pin(lat, lon);
+                                } catch (RuntimeException e) {
+                                    toast("Could not read that position");
+                                }
+                            }
+                        });
+            }
+        }));
+        if ("FIXED".equals(c.centerMode))
+            ui.note(content, String.format(Locale.US, "Pinned at %.5f, %.5f", c.fixedLat, c.fixedLon));
+
+        ui.heading(content, "Geofence rings").setTag("section");
+        for (final Config.Ring r : c.rings) {
+            LinearLayout card = ui.card(content, r.color, new View.OnClickListener() {
+                @Override
+                public void onClick(View x) {
+                    editRing(r, false);
+                }
+            });
+            ui.text(card, r.name + "  " + c.distance(r.radiusM) + (r.enabled ? "" : "  (off)"), 15, Color.WHITE, true);
+            ui.note(card, r.pattern.describe() + (r.maxAltFt > 0 ? ", below " + r.maxAltFt + " ft" : ", any altitude")
+                    + (r.watchOnly ? ", watchlist only" : r.only.isEmpty() ? ", per category settings"
+                            : ", " + r.only.size() + " chosen categories"));
+        }
+        ui.buttons(content, ui.pill("Add ring", true, new View.OnClickListener() {
+            @Override
+            public void onClick(View x) {
+                editRing(new Config.Ring("Ring " + (c.rings.size() + 1), 20, 0xFF03A9F4,
+                        new Config.Pattern(1, 300, 200, false)), true);
+            }
+        }));
+
+        ui.heading(content, "Approach warning").setTag("section");
+        ui.note(content, "Warns when an aircraft's track, turn or autopilot heading will bring it within "
+                + c.distance(c.approachRadiusM) + " in the next " + c.approachHorizonSec / 60.0 + " minutes. "
+                + c.approachPattern.describe());
+        ui.buttons(content, ui.pill(c.approachEnabled ? "On" : "Off", c.approachEnabled, new View.OnClickListener() {
+            @Override
+            public void onClick(View x) {
+                if (!c.approachEnabled) {
+                    c.approachEnabled = true;
+                    saved();
+                    return;
+                }
+                ui.confirm("Turn off approach warnings?",
+                        "No approach alerts, vibration or approach lines until you turn them back on.",
+                        "Turn off", new Runnable() {
+                            @Override
+                            public void run() {
+                                c.approachEnabled = false;
+                                saved();
+                            }
+                        });
+            }
+        }), ui.pill("Distance and time", false, new View.OnClickListener() {
+            @Override
+            public void onClick(View x) {
+                LinearLayout l = ui.column();
+                final EditText r = ui.field(l, "Warn if it will pass within (" + c.units.toLowerCase(Locale.US) + ")",
+                        String.format(Locale.US, "%.1f", c.approachRadiusM / c.unitMeters()), true);
+                final EditText t = ui.field(l, "Look ahead (minutes, 0.5 to 30)",
+                        String.valueOf(c.approachHorizonSec / 60.0), true);
+                ui.form("Approach warning", l, new Runnable() {
+                    @Override
+                    public void run() {
+                        c.approachRadiusM = Math.max(100, Ui.number(r, 3) * c.unitMeters());
+                        c.approachHorizonSec = (int) Math.max(30, Math.min(1800, Ui.number(t, 5) * 60));
+                        saved();
+                    }
+                }, null, null);
+            }
+        }), ui.pill("Vibration", false, patternEditor("Approach vibration", c.approachPattern)));
+
+        ui.buttons(content, number("Keep approach line (min)", c.approachHoldMin, new Ui.Text() {
+            @Override
+            public void accept(String s) {
+                c.approachHoldMin = parse(s, c.approachHoldMin, 0, 240);
+                if (c.approachHoldMin == 0)
+                    engine.clearApproachLines();
+                saved();
+            }
+        }));
+
+        ui.heading(content, "Following beyond the detection range").setTag("section");
+        ui.buttons(content, option("Follow after approach alert", c.followAuto, new Runnable() {
+            @Override
+            public void run() {
+                c.followAuto = !c.followAuto;
+                saved();
+            }
+        }), option("Stop at destination", c.followToDestination, new Runnable() {
+            @Override
+            public void run() {
+                c.followToDestination = !c.followToDestination;
+                saved();
+            }
+        }));
+        ui.buttons(content, number("Follow limit (NM beyond range)", c.followMaxNm, new Ui.Text() {
+            @Override
+            public void accept(String s) {
+                c.followMaxNm = parse(s, c.followMaxNm, 10, 500);
+                saved();
+            }
+        }));
+        ui.note(content, "An aircraft you follow, or that raised an approach alert, stays on the map after it leaves "
+                + "the search range, up to the limit above (or to its destination if route lookup knows it). You are "
+                + "notified when the signal is lost or following ends. Online tracking asks the feed for these aircraft "
+                + "directly, one extra request per poll while any is outside the range, so it counts against the "
+                + "request limit. Receivers cannot follow beyond their own range.");
+
+        ui.heading(content, "Stand-off add-on").setTag("section");
+        ui.note(content, engine.addonActive()
+                ? "An add-on is connected (" + engine.addonCount() + " aircraft with a stand-off distance)."
+                : "No add-on detected. The setting below can only be changed while an add-on is connected.");
+        ui.buttons(content, option(c.standoffBasis == 1 ? "Alerts use: stand-off distance" : "Alerts use: the aircraft",
+                c.standoffBasis == 1, new Runnable() {
+                    @Override
+                    public void run() {
+                        if (!engine.addonActive()) {
+                            toast("No stand-off add-on detected");
+                            return;
+                        }
+                        c.standoffBasis = c.standoffBasis == 1 ? 0 : 1;
+                        saved();
+                    }
+                }));
+        ui.note(content, "With stand-off distance selected, ring alerts, the approach prediction and its countdown "
+                + "treat an aircraft as inside as soon as its reported stand-off distance reaches the ring or the "
+                + "approach area. Aircraft the add-on says nothing about are unaffected.");
+
+        ui.heading(content, "Other alert patterns").setTag("section");
+        ui.buttons(content, ui.pill("Detected", false, patternEditor("Watchlist / detection", c.detectPattern)),
+                ui.pill("Emergency squawk", false, patternEditor("Emergency squawk", c.emergencyPattern)));
+        collapseSections();
+    }
+
+    /** Fields for a vibration pattern; the returned runnable copies them into the target. */
+    private Runnable patternFields(LinearLayout l, final Config.Pattern p) {
+        final EditText n = ui.field(l, "Number of vibrations (0 to 10)", String.valueOf(p.pulses), true);
+        final EditText on = ui.field(l, "Length of each (ms, 50 to 3000)", String.valueOf(p.onMs), true);
+        final EditText off = ui.field(l, "Gap between (ms, 50 to 3000)", String.valueOf(p.offMs), true);
+        final CheckBox sound = check(l, "Also play a tone", p.sound);
+        final Runnable apply = new Runnable() {
+            @Override
+            public void run() {
+                p.pulses = (int) Math.max(0, Math.min(10, Ui.number(n, p.pulses)));
+                p.onMs = (int) Math.max(50, Math.min(3000, Ui.number(on, p.onMs)));
+                p.offMs = (int) Math.max(50, Math.min(3000, Ui.number(off, p.offMs)));
+                p.sound = sound.isChecked();
+            }
+        };
+        l.addView(ui.pill("Test", false, new View.OnClickListener() {
+            @Override
+            public void onClick(View x) {
+                Config.Pattern t = new Config.Pattern((int) Math.max(0, Math.min(10, Ui.number(n, 1))),
+                        (int) Math.max(50, Math.min(3000, Ui.number(on, 300))),
+                        (int) Math.max(50, Math.min(3000, Ui.number(off, 200))), sound.isChecked());
+                engine.alerter.setRespectDnd(engine.config.respectDnd);
+                engine.alerter.play(t, 1000);
+            }
+        }));
+        return apply;
+    }
+
+    private View.OnClickListener patternEditor(final String title, final Config.Pattern p) {
+        return new View.OnClickListener() {
+            @Override
+            public void onClick(View x) {
+                LinearLayout l = ui.column();
+                final Runnable apply = patternFields(l, p);
+                ui.form(title, l, new Runnable() {
+                    @Override
+                    public void run() {
+                        apply.run();
+                        saved();
+                    }
+                }, null, null);
+            }
+        };
+    }
+
+    private void editRing(final Config.Ring r, final boolean isNew) {
+        final Config c = engine.config;
+        LinearLayout l = ui.column();
+        final EditText name = ui.field(l, "Name", r.name, false);
+        final EditText radius = ui.field(l, "Radius (" + c.units.toLowerCase(Locale.US) + ")",
+                String.format(Locale.US, "%.2f", r.radiusM / c.unitMeters()), true);
+        final EditText alt = ui.field(l, "Only below this altitude in feet MSL (0 = any)",
+                String.valueOf(r.maxAltFt), true);
+        final CheckBox on = check(l, "Enabled", r.enabled);
+        final CheckBox watch = check(l, "Watchlist aircraft only", r.watchOnly);
+        final CheckBox exit = check(l, "Also alert on leaving", r.exitAlert);
+        final List<Category> only = new ArrayList<Category>(r.only);
+        final int[] color = { r.color };
+        l.addView(ui.pill("Choose categories (none = per category settings)", false, new View.OnClickListener() {
+            @Override
+            public void onClick(View x) {
+                final Category[] all = Category.values();
+                String[] names = new String[all.length];
+                boolean[] sel = new boolean[all.length];
+                for (int i = 0; i < all.length; i++) {
+                    names[i] = all[i].title;
+                    sel[i] = only.contains(all[i]);
+                }
+                ui.multi("Categories for this ring", names, sel, new Ui.Done() {
+                    @Override
+                    public void accept(boolean[] checked) {
+                        only.clear();
+                        for (int i = 0; i < all.length; i++)
+                            if (checked[i])
+                                only.add(all[i]);
+                    }
+                });
+            }
+        }));
+        l.addView(ui.pill("Ring colour", false, new View.OnClickListener() {
+            @Override
+            public void onClick(final View button) {
+                ui.choose("Ring colour", COLOR_NAMES, new Ui.Index() {
+                    @Override
+                    public void accept(int i) {
+                        color[0] = RING_COLORS[i];
+                        ((TextView) button).setText("Ring colour: " + COLOR_NAMES[i]);
+                    }
+                });
+            }
+        }));
+        ui.heading(l, "Vibration for this ring");
+        // edit a copy so that Cancel leaves the ring untouched
+        final Config.Pattern copy = new Config.Pattern(r.pattern.pulses, r.pattern.onMs, r.pattern.offMs,
+                r.pattern.sound);
+        final Runnable apply = patternFields(l, copy);
+        ui.form(isNew ? "New ring" : "Edit ring", l, new Runnable() {
+            @Override
+            public void run() {
+                apply.run();
+                r.name = name.getText().toString().trim();
+                r.radiusM = Math.max(100, Math.min(250 * Geo.NM, Ui.number(radius, 5) * c.unitMeters()));
+                r.maxAltFt = (int) Math.max(0, Ui.number(alt, 0));
+                r.enabled = on.isChecked();
+                r.watchOnly = watch.isChecked();
+                r.exitAlert = exit.isChecked();
+                r.only.clear();
+                r.only.addAll(only);
+                r.color = color[0];
+                r.pattern = copy;
+                if (isNew)
+                    c.rings.add(r);
+                saved();
+            }
+        }, isNew ? null : "Delete", new Runnable() {
+            @Override
+            public void run() {
+                ui.confirm("Delete ring?", "This removes the ring \"" + r.name + "\" (" + c.distance(r.radiusM)
+                        + ") and its alert settings.", "Delete", new Runnable() {
+                            @Override
+                            public void run() {
+                                c.rings.remove(r);
+                                saved();
+                            }
+                        });
+            }
+        });
+    }
+
+    // ------------------------------------------------------------ categories
+
+    private void drawTypes() {
+        ui.note(content, "Choose the map symbol and alerts for each kind of aircraft. Blue pills are on.");
+        for (final Category k : Category.values()) {
+            final Config.Rule r = engine.config.rule(k);
+            LinearLayout card = ui.card(content, k.color, null);
+            ui.text(card, k.title, 15, Color.WHITE, true);
+            ui.buttons(card, ui.pill("Symbol: " + affName(r.affiliation), true, new View.OnClickListener() {
+                @Override
+                public void onClick(View x) {
+                    ui.choose("Symbol for " + k.title, AFF_NAMES, new Ui.Index() {
+                        @Override
+                        public void accept(int i) {
+                            r.affiliation = AFF[i];
+                            saved();
+                        }
+                    });
+                }
+            }), ui.pill("Show", r.show, new View.OnClickListener() {
+                @Override
+                public void onClick(View x) {
+                    r.show = !r.show;
+                    saved();
+                }
+            }));
+            ui.buttons(card, ui.pill("Ring alerts", r.ringAlert, new View.OnClickListener() {
+                @Override
+                public void onClick(View x) {
+                    r.ringAlert = !r.ringAlert;
+                    saved();
+                }
+            }), ui.pill("Approach", r.approachAlert, new View.OnClickListener() {
+                @Override
+                public void onClick(View x) {
+                    r.approachAlert = !r.approachAlert;
+                    saved();
+                }
+            }), ui.pill("On detect", r.detectAlert, new View.OnClickListener() {
+                @Override
+                public void onClick(View x) {
+                    r.detectAlert = !r.detectAlert;
+                    saved();
+                }
+            }));
+        }
+    }
+
+    private void lookup(String q) {
+        String u = q.toUpperCase(Locale.US);
+        final List<TypeTable.Info> found = new ArrayList<TypeTable.Info>();
+        for (TypeTable.Info i : engine.types.all().values())
+            if (i.code.equals(u))
+                found.add(0, i);
+            else if (i.name.toUpperCase(Locale.US).contains(u) || i.role.toUpperCase(Locale.US).contains(u))
+                found.add(i);
+        if (found.isEmpty()) {
+            toast("No reference entry matches");
+            return;
+        }
+        String[] names = new String[found.size()];
+        for (int i = 0; i < names.length; i++)
+            names[i] = found.get(i).code + "  " + found.get(i).name;
+        ui.choose("Types", names, new Ui.Index() {
+            @Override
+            public void accept(int i) {
+                final TypeTable.Info t = found.get(i);
+                LinearLayout body = ui.column();
+                body.setPadding(ui.dp(16), ui.dp(8), ui.dp(16), ui.dp(8));
+                body.setBackgroundColor(Ui.BG);
+                engine.photos.addTo(ui, body, t.code);
+                ui.text(body, t.summary() + "\n\nApproximate figures.", 14, Color.WHITE, false);
+                android.widget.ScrollView page = new android.widget.ScrollView(ui.c);
+                page.addView(body);
+                new AlertDialog.Builder(ui.c).setTitle(t.code).setView(page)
+                        .setPositiveButton("Watch this type", new android.content.DialogInterface.OnClickListener() {
+                            @Override
+                            public void onClick(android.content.DialogInterface d, int w) {
+                                addWatch(new Config.Watch(Config.WatchKind.TYPE, t.code));
+                            }
+                        }).setNegativeButton("Close", null).show();
+            }
+        });
+    }
+
+    // ------------------------------------------------------------ setup
+
+    private TextView option(String label, boolean on, final Runnable r) {
+        return ui.pill(label, on, new View.OnClickListener() {
+            @Override
+            public void onClick(View x) {
+                r.run();
+            }
+        });
+    }
+
+    private TextView gainButton(final Config c) {
+        return option("Gain: " + (c.gainDb < 0 ? "auto" : c.gainDb + " dB"), false, new Runnable() {
+            @Override
+            public void run() {
+                ui.ask("Gain in dB (-1 = automatic, up to 49.6)", String.valueOf(c.gainDb), true, new Ui.Text() {
+                    @Override
+                    public void accept(String s) {
+                        try {
+                            c.gainDb = Math.max(-1, Math.min(49.6, Double.parseDouble(s)));
+                            sourcesChanged();
+                            if ("RTLTCP".equals(c.local))
+                                toast("Restart the driver if the gain does not change");
+                        } catch (NumberFormatException e) {
+                            toast("Not a number");
+                        }
+                    }
+                });
+            }
+        });
+    }
+
+    private TextView local(String label, final String mode, final int port) {
+        return option(label, mode.equals(engine.config.local), new Runnable() {
+            @Override
+            public void run() {
+                engine.config.local = mode;
+                if (port > 0)
+                    engine.config.port = port;
+                if ("RTLTCP".equals(mode))
+                    engine.config.host = "127.0.0.1";
+                sourcesChanged();
+            }
+        });
+    }
+
+    private TextView provider(String label, final String p) {
+        return option(label, p.equals(engine.config.provider), new Runnable() {
+            @Override
+            public void run() {
+                engine.config.provider = p;
+                sourcesChanged();
+            }
+        });
+    }
+
+    private TextView units(String label, final String u) {
+        return option(label, u.equals(engine.config.units), new Runnable() {
+            @Override
+            public void run() {
+                engine.config.units = u;
+                saved();
+            }
+        });
+    }
+
+    private TextView number(final String label, final double value, final Ui.Text apply) {
+        return option(label, false, new Runnable() {
+            @Override
+            public void run() {
+                ui.ask(label, String.valueOf(value), true, apply);
+            }
+        });
+    }
+
+    private static int parse(String s, int fallback, int lo, int hi) {
+        try {
+            return (int) Math.max(lo, Math.min(hi, Math.round(Double.parseDouble(s))));
+        } catch (NumberFormatException e) {
+            return fallback;
+        }
+    }
+
+    private void drawSetup() {
+        final Config c = engine.config;
+        liveStatus = ui.text(content, statusText(), 12, Ui.DIM, false);
+        ui.buttons(content, option(c.running ? "Tracking ON" : "Tracking OFF", c.running, new Runnable() {
+            @Override
+            public void run() {
+                c.running = !c.running;
+                sourcesChanged();
+            }
+        }));
+
+        ui.heading(content, "Online (adsb.fi / adsb.lol, no key, unfiltered)").setTag("section");
+        ui.buttons(content, option(c.online ? "Online ON" : "Online OFF", c.online, new Runnable() {
+            @Override
+            public void run() {
+                if (c.online) {
+                    c.online = false;
+                    sourcesChanged();
+                } else {
+                    enableOnline();
+                }
+            }
+        }), provider("Auto", "AUTO"), provider("adsb.fi", "FI"), provider("adsb.lol", "LOL"));
+        final int suggested = Limits.suggestedPollSec(c.provider);
+        ui.buttons(content, option("Poll: " + c.pollSec + " s (suggested " + suggested + " s)", false,
+                new Runnable() {
+                    @Override
+                    public void run() {
+                        ui.ask("Poll seconds, 2 to 300 (suggested " + suggested + ")", String.valueOf(c.pollSec),
+                                true, new Ui.Text() {
+                                    @Override
+                                    public void accept(String s) {
+                                        c.pollSec = parse(s, c.pollSec, 2, 300);
+                                        sourcesChanged();
+                                    }
+                                });
+                    }
+                }), number("Search radius nm", c.queryNm, new Ui.Text() {
+            @Override
+            public void accept(String s) {
+                c.queryNm = parse(s, c.queryNm, 1, 250);
+                saved();
+            }
+        }));
+        if (c.pollSec != suggested)
+            ui.buttons(content, option("Use suggested " + suggested + " s", false, new Runnable() {
+                @Override
+                public void run() {
+                    c.pollSec = suggested;
+                    sourcesChanged();
+                }
+            }));
+        ui.note(content, "Every " + c.pollSec + " s, radius " + Math.round(engine.queryRadiusNm())
+                + " nm. Your centre point, rounded to about 1 km, is sent to the service.");
+        ui.text(content, Limits.advice(c.provider, c.pollSec), 12, 0xFFFFCC80, false);
+        ui.buttons(content, option("Airline route lookup " + (c.routeLookup ? "ON" : "OFF"), c.routeLookup,
+                new Runnable() {
+                    @Override
+                    public void run() {
+                        if (c.routeLookup) {
+                            c.routeLookup = false;
+                            sourcesChanged();
+                        } else {
+                            enableRoutes();
+                        }
+                    }
+                }));
+        ui.note(content, "Sends airline-style callsigns to adsbdb.com to find the scheduled destination. "
+                + "Military and police flights normally have none. Airline approach alerts also need Approach "
+                + "switched on for Airline / cargo under Types.");
+
+        ui.heading(content, "Receiver").setTag("section");
+        ui.buttons(content, local("None", "OFF", 0), local("USB dongle", "USB", 0),
+                local("RTL-SDR (driver app)", "RTLTCP", 1234));
+        ui.buttons(content, local("GDL90", "GDL90", 4000), local("Beast", "BEAST", 30005), local("AVR", "AVR", 30002),
+                local("SBS", "SBS", 30003), local("JSON", "JSON", 0));
+        if ("USB".equals(c.local)) {
+            ui.note(content, "Plug an RTL-SDR dongle (FlightAware Pro Stick, Nooelec NESDR, RTL-SDR Blog and "
+                    + "similar) into the phone with an OTG adapter, with the antenna attached. SkyWatch reads it "
+                    + "directly; Android asks you to allow USB access the first time. 1090 MHz only.");
+            ui.buttons(content, gainButton(c), number("Frequency correction (ppm)", c.ppm, new Ui.Text() {
+                @Override
+                public void accept(String s) {
+                    c.ppm = parse(s, c.ppm, -300, 300);
+                    sourcesChanged();
+                }
+            }), option("Dongle AGC " + (c.rtlAgc ? "ON" : "OFF"), c.rtlAgc, new Runnable() {
+                @Override
+                public void run() {
+                    c.rtlAgc = !c.rtlAgc;
+                    sourcesChanged();
+                }
+            }));
+            ui.note(content, "Start with automatic gain. If you see few aircraft, try 40 to 49.6 dB; if "
+                    + "strong nearby aircraft appear garbled, try less. Leave AGC off unless advised. Changes restart "
+                    + "the dongle.");
+        }
+        if ("RTLTCP".equals(c.local)) {
+            ui.note(content, "For a dongle on this phone: install \"Rtl-sdr driver\", plug in the dongle and "
+                    + "antenna, then press Start driver.");
+            ui.buttons(content, option("Start driver", true, new Runnable() {
+                @Override
+                public void run() {
+                    toast(engine.launchSdrDriver());
+                }
+            }), gainButton(c));
+        }
+        if ("JSON".equals(c.local)) {
+            ui.buttons(content, option("Address: " + (c.jsonUrl.length() == 0 ? "not set" : c.jsonUrl), false,
+                    new Runnable() {
+                        @Override
+                        public void run() {
+                            ui.ask("aircraft.json address",
+                                    c.jsonUrl.length() == 0 ? "http://192.168.1.10/tar1090/data/aircraft.json"
+                                            : c.jsonUrl,
+                                    false, new Ui.Text() {
+                                        @Override
+                                        public void accept(String s) {
+                                            c.jsonUrl = s;
+                                            sourcesChanged();
+                                        }
+                                    });
+                        }
+                    }));
+        } else if (!"OFF".equals(c.local) && !"USB".equals(c.local)) {
+            ui.buttons(content, option("Host: " + c.host, false, new Runnable() {
+                @Override
+                public void run() {
+                    ui.ask("Receiver host or IP address", c.host, false, new Ui.Text() {
+                        @Override
+                        public void accept(String s) {
+                            c.host = s;
+                            sourcesChanged();
+                        }
+                    });
+                }
+            }), number("Port", c.port, new Ui.Text() {
+                @Override
+                public void accept(String s) {
+                    c.port = parse(s, c.port, 1, 65535);
+                    sourcesChanged();
+                }
+            }));
+            ui.note(content, "Port " + c.port + ("GDL90".equals(c.local) ? " (UDP; the host is not used)" : ""));
+        }
+
+        ui.heading(content, "Keeping reception running").setTag("section");
+        ui.text(content, engine.keepAlive.report(), 12, Ui.DIM, false);
+        ui.buttons(content, option("Keep CPU awake " + (c.keepAwake ? "ON" : "OFF"), c.keepAwake, new Runnable() {
+            @Override
+            public void run() {
+                c.keepAwake = !c.keepAwake;
+                engine.applyLocks();
+                saved();
+            }
+        }), option("ATAK battery setting", false, new Runnable() {
+            @Override
+            public void run() {
+                toast(engine.keepAlive.requestExemption());
+            }
+        }), option("Optimised apps list", false, new Runnable() {
+            @Override
+            public void run() {
+                toast(engine.keepAlive.openBatterySettings());
+            }
+        }));
+        ui.note(content, "If ATAK still stops: on Samsung, Xiaomi, Huawei, OnePlus and similar phones also set ATAK's "
+                + "battery use to Unrestricted, turn off \"put unused apps to sleep\" and allow auto-start, and pin ATAK in the "
+                + "recent-apps list. Heat is a common cause in a vehicle; keep the phone out of direct sun, "
+                + "charging on a good cable. The notes above show how Android last ended ATAK.");
+
+        ui.heading(content, "Display").setTag("section");
+        ui.buttons(content, units("Nautical miles", "NM"), units("Miles", "MI"), units("Km", "KM"));
+        ui.buttons(content, option("Rings", c.showRings, new Runnable() {
+            @Override
+            public void run() {
+                c.showRings = !c.showRings;
+                saved();
+            }
+        }), option(!c.showTrails ? "Trails OFF" : c.trailsAll ? "Trails: all" : "Trails: watched/tapped", c.showTrails, new Runnable() {
+            @Override
+            public void run() {
+                // all, then watched/selected, then off
+                if (!c.showTrails) {
+                    c.showTrails = true;
+                    c.trailsAll = true;
+                } else if (c.trailsAll) {
+                    c.trailsAll = false;
+                } else {
+                    c.showTrails = false;
+                }
+                saved();
+            }
+        }), option(c.approachInfo == 0 ? "Approach info OFF" : c.approachInfo == 1 ? "Approach info: zoomed in"
+                : "Approach info: always", c.approachInfo != 0, new Runnable() {
+            @Override
+            public void run() {
+                c.approachInfo = (c.approachInfo + 2) % 3;     // always, zoomed in, off
+                saved();
+            }
+        }), option("Ground aircraft", c.groundAircraft, new Runnable() {
+            @Override
+            public void run() {
+                c.groundAircraft = !c.groundAircraft;
+                saved();
+            }
+        }));
+
+        ui.slider(content, "Ring opacity", "%", 10, 100, c.ringOpacity, new Ui.IntValue() {
+            @Override
+            public void accept(int v) {
+                c.ringOpacity = v;
+                saved();
+            }
+        });
+
+        ui.buttons(content, option("Highlight ring size: " + new String[] { "small", "medium", "large", "extra large" }[c.highlightSize],
+                false, new Runnable() {
+                    @Override
+                    public void run() {
+                        c.highlightSize = (c.highlightSize + 1) % 4;
+                        saved();
+                    }
+                }));
+        ui.note(content, "Size of the rings that Show on map draws around an aircraft. Tap to cycle.");
+
+        ui.heading(content, "Offline aircraft database").setTag("section");
+        ui.note(content, engine.dbStatus);
+        ui.buttons(content, option("Download update", false, new Runnable() {
+            @Override
+            public void run() {
+                downloadDatabase();
+            }
+        }), option("Import files", false, new Runnable() {
+            @Override
+            public void run() {
+                engine.importDatabase();
+                draw();
+            }
+        }), option("Refresh status", false, new Runnable() {
+            @Override
+            public void run() {
+                draw();
+            }
+        }));
+        ui.note(content, "Data: tar1090-db (Mictronics database), plane-alert-db by SDR-Enthusiasts (ODbL), "
+                + "live data from adsb.fi (personal, non-commercial use) and adsb.lol (ODbL). "
+                + "Not for navigation or flight safety.");
+
+        ui.heading(content, "About and updates").setTag("section");
+        ui.note(content, "SkyWatch " + Sources.VERSION + ". " + Engine.PROJECT_URL);
+        if (engine.updateStatus.length() > 0)
+            ui.text(content, engine.updateStatus, 13, Color.WHITE, false);
+        ui.buttons(content, option("Check for updates", false, new Runnable() {
+            @Override
+            public void run() {
+                checkUpdate();
+            }
+        }), option("Refresh result", false, new Runnable() {
+            @Override
+            public void run() {
+                draw();
+            }
+        }), option("Open page", false, new Runnable() {
+            @Override
+            public void run() {
+                String link = engine.updateLink.length() > 0 ? engine.updateLink : Engine.PROJECT_URL;
+                try {
+                    Intent i = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(link));
+                    i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    engine.mapView.getContext().startActivity(i);
+                } catch (RuntimeException e) {
+                    toast("No app can open " + link);
+                }
+            }
+        }));
+        ui.note(content, "The check only tells you; install new versions through your usual TAK.gov route.");
+        collapseSections();
+    }
+
+    /**
+     * Turns every heading in the Setup tab into a section that opens and closes when tapped: the views that follow
+     * a heading, up to the next heading, are moved into one container that is shown or hidden.
+     */
+    private void collapseSections() {
+        List<View> all = new ArrayList<View>();
+        for (int i = 0; i < content.getChildCount(); i++)
+            all.add(content.getChildAt(i));
+        LinearLayout body = null;
+        for (View v : all) {
+            if (v instanceof TextView && v.getTag() != null && "section".equals(v.getTag())) {
+                body = makeSection((TextView) v);
+                continue;
+            }
+            if (body != null) {
+                content.removeView(v);
+                body.addView(v);
+            }
+        }
+    }
+
+    private LinearLayout makeSection(final TextView head) {
+        final String title = head.getText().toString();
+        final LinearLayout body = new LinearLayout(head.getContext());
+        body.setOrientation(LinearLayout.VERTICAL);
+        final boolean[] on = { openSections.contains(title) };
+        head.setText((on[0] ? "\u25BE " : "\u25B8 ") + title);
+        body.setVisibility(on[0] ? View.VISIBLE : View.GONE);
+        head.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View x) {
+                on[0] = !on[0];
+                if (on[0])
+                    openSections.add(title);
+                else
+                    openSections.remove(title);
+                head.setText((on[0] ? "\u25BE " : "\u25B8 ") + title);
+                body.setVisibility(on[0] ? View.VISIBLE : View.GONE);
+            }
+        });
+        int at = content.indexOfChild(head);
+        content.addView(body, at + 1);
+        return body;
+    }
+
+    // ------------------------------------------------------------ manual
+
+    private void drawManual() {
+        String all = engine.manual();
+        List<String> titles = new ArrayList<String>();
+        List<String> bodies = new ArrayList<String>();
+        StringBuilder b = null;
+        for (String line : all.split("\n")) {
+            if (line.startsWith("# ")) {
+                if (b != null)
+                    bodies.add(b.toString().trim());
+                titles.add(line.substring(2).trim());
+                b = new StringBuilder();
+            } else if (b != null) {
+                b.append(line).append('\n');
+            }
+        }
+        if (b != null)
+            bodies.add(b.toString().trim());
+        if (manualSection < 0 || manualSection >= titles.size()) {
+            ui.heading(content, "SkyWatch manual");
+            ui.note(content, "Works offline. Tap a section.");
+            for (int i = 0; i < titles.size(); i++) {
+                final int n = i;
+                ui.buttons(content, ui.pill(titles.get(i), false, new View.OnClickListener() {
+                    @Override
+                    public void onClick(View x) {
+                        manualSection = n;
+                        draw();
+                        scroll.scrollTo(0, 0);
+                    }
+                }));
+            }
+            return;
+        }
+        final int at = manualSection;
+        ui.buttons(content, ui.pill("< Contents", false, new View.OnClickListener() {
+            @Override
+            public void onClick(View x) {
+                manualSection = -1;
+                draw();
+                scroll.scrollTo(0, 0);
+            }
+        }), ui.pill(at > 0 ? "< " + titles.get(at - 1) : "", false, new View.OnClickListener() {
+            @Override
+            public void onClick(View x) {
+                if (at > 0) {
+                    manualSection = at - 1;
+                    draw();
+                    scroll.scrollTo(0, 0);
+                }
+            }
+        }), ui.pill(at < titles.size() - 1 ? titles.get(at + 1) + " >" : "", false, new View.OnClickListener() {
+            @Override
+            public void onClick(View x) {
+                if (at < titles.size() - 1) {
+                    manualSection = at + 1;
+                    draw();
+                    scroll.scrollTo(0, 0);
+                }
+            }
+        }));
+        ui.heading(content, titles.get(at));
+        ui.text(content, bodies.get(at), 14, Color.WHITE, false);
+    }
+}

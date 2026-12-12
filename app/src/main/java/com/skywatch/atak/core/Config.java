@@ -1,0 +1,446 @@
+package com.skywatch.atak.core;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.EnumMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+
+/** All user settings, stored as JSON. */
+public final class Config {
+
+    public static final class Pattern {
+        public int pulses, onMs, offMs;
+        public boolean sound;
+
+        public Pattern(int pulses, int onMs, int offMs, boolean sound) {
+            this.pulses = pulses;
+            this.onMs = onMs;
+            this.offMs = offMs;
+            this.sound = sound;
+        }
+
+        public long[] vibration() {
+            int n = Math.max(0, Math.min(10, pulses));
+            if (n == 0)
+                return new long[0];
+            long[] p = new long[n * 2];
+            for (int i = 0; i < n; i++) {
+                p[i * 2] = i == 0 ? 0 : offMs;
+                p[i * 2 + 1] = onMs;
+            }
+            return p;
+        }
+
+        public String describe() {
+            return (pulses == 0 ? "no vibration" : pulses + " x " + onMs + " ms") + (sound ? " + tone" : "");
+        }
+
+        Map<String, Object> json() {
+            Map<String, Object> m = new LinkedHashMap<String, Object>();
+            m.put("pulses", pulses);
+            m.put("on", onMs);
+            m.put("off", offMs);
+            m.put("sound", sound);
+            return m;
+        }
+
+        static Pattern from(Object o, Pattern d) {
+            if (!(o instanceof Map))
+                return d;
+            Map<?, ?> m = (Map<?, ?>) o;
+            return new Pattern(clamp((int) Json.num(m, "pulses", d.pulses), 0, 10),
+                    clamp((int) Json.num(m, "on", d.onMs), 50, 3000),
+                    clamp((int) Json.num(m, "off", d.offMs), 50, 3000), Json.bool(m, "sound", d.sound));
+        }
+    }
+
+    public static final class Ring {
+        public String name = "Ring";
+        public double radiusM = 5 * Geo.NM;
+        public int maxAltFt;                 // 0 = any altitude
+        public boolean enabled = true;
+        public boolean watchOnly;
+        public boolean exitAlert;
+        public List<Category> only = new ArrayList<Category>();      // empty = by category settings
+        public Pattern pattern = new Pattern(1, 400, 200, false);
+        public int color = 0xFFFFC107;
+
+        public Ring() {
+        }
+
+        public Ring(String name, double nm, int color, Pattern p) {
+            this.name = name;
+            this.radiusM = nm * Geo.NM;
+            this.color = color;
+            this.pattern = p;
+        }
+    }
+
+    public static final class Rule {
+        public boolean show = true;
+        public char affiliation = 'u';
+        public boolean ringAlert = true;
+        public boolean detectAlert;
+        public boolean approachAlert = true;
+    }
+
+    public enum WatchKind {
+        TAIL("Tail number"), HEX("ICAO hex address"), TYPE("Type code (e.g. H60)"),
+        CALLSIGN("Callsign starts with"), OPERATOR("Operator or tag contains");
+        public final String title;
+
+        WatchKind(String t) {
+            title = t;
+        }
+    }
+
+    public static final class Watch {
+        public WatchKind kind = WatchKind.TAIL;
+        public String value = "";
+        public char affiliation = 0;         // 0 = keep the category's choice
+        public boolean detectAlert = true;
+        public boolean enabled = true;
+
+        public Watch() {
+        }
+
+        public Watch(WatchKind k, String v) {
+            kind = k;
+            value = v.trim().toUpperCase(Locale.US);
+        }
+
+        public boolean matches(Aircraft a) {
+            if (!enabled || value.length() == 0)
+                return false;
+            switch (kind) {
+                case TAIL:
+                    String v = value.replace("-", "");
+                    return a.reg.toUpperCase(Locale.US).replace("-", "").equals(v)
+                            || a.callsign.replace("-", "").equals(v);
+                case HEX:
+                    return a.hex().equals(value);
+                case TYPE:
+                    return a.typeCode.equalsIgnoreCase(value);
+                case CALLSIGN:
+                    return a.callsign.startsWith(value);
+                default:
+                    return (a.operator + " | " + a.listCategory + " | " + a.tags).toUpperCase(Locale.US)
+                            .contains(value);
+            }
+        }
+    }
+
+    // sources
+    public boolean running = true;
+    public boolean online;                    // off until the user agrees to the warning
+    public boolean onlineAccepted, onlineNoWarn;
+    public boolean routeAccepted, routeNoWarn;
+    public boolean dbNoWarn, updateNoWarn;    // "do not show again" for the database download and update check warnings
+    public String provider = "AUTO";          // AUTO, FI, LOL
+    public int pollSec = 5;
+    public int queryNm = 50;
+    public String local = "OFF";              // OFF, USB, RTLTCP, BEAST, AVR, SBS, JSON, GDL90
+    public String host = "127.0.0.1";
+    public int port = 1234;
+    public String jsonUrl = "";
+    public int ppm;                           // frequency correction for the USB dongle, parts per million
+    public boolean rtlAgc;                    // the RTL2832 digital AGC; off is better for ADS-B
+    public boolean keepAwake = true;          // hold a CPU wake lock while tracking
+    public boolean backgroundAsked;           // the background-running advice has been shown once
+    public boolean keepPromptOff;             // "do not show again" for the background-running advice
+    public double gainDb = -1;                // -1 = tuner automatic
+    public boolean routeLookup = false;
+    // centre
+    public String centerMode = "SELF";        // SELF, MAP, FIXED
+    public double fixedLat = Double.NaN, fixedLon = Double.NaN;
+    // display
+    public String units = "NM";               // NM, MI, KM
+    public boolean showRings = true;
+    public boolean trailsAll = true;          // false: only watched, approaching and selected aircraft
+    public boolean followAuto = true;         // follow aircraft that raised an approach alert beyond the range
+    public boolean followToDestination;       // stop following at the destination, not at the distance limit
+    public int followMaxNm = 100;             // how far beyond the detection range to keep following
+    public int highlightSize = 1;             // Show on map ring size: 0 small, 1 medium, 2 large, 3 extra large
+    public int standoffBasis = 0;             // 0 alerts use the aircraft itself, 1 its stand-off distance (needs an add-on)
+    public boolean respectDnd = true;         // alert vibration and tones follow the phone's do-not-disturb mode
+    public int ringOpacity = 100;             // ring line opacity in percent (10..100)
+    public int approachInfo = 2;              // ETA and distance on approach lines: 0 off, 1 zoomed in only, 2 always
+    public int approachHoldMin = 10;          // how long an alerted approach line stays; 0: only while predicted
+    public boolean showTrails = true;
+    public boolean groundAircraft = false;
+    // alerts
+    public boolean muted;
+    public boolean notifications = true;
+    public boolean approachEnabled = true;
+    public double approachRadiusM = 3 * Geo.NM;
+    public int approachHorizonSec = 300;
+    public Pattern approachPattern = new Pattern(3, 150, 150, false);
+    public boolean emergencyEnabled = true;
+    public Pattern emergencyPattern = new Pattern(6, 600, 200, true);
+    public Pattern detectPattern = new Pattern(2, 300, 200, true);
+
+    public final Map<Category, Rule> rules = new EnumMap<Category, Rule>(Category.class);
+    public final List<Ring> rings = new ArrayList<Ring>();
+    public final List<Watch> watches = new ArrayList<Watch>();
+
+    public static Config defaults() {
+        Config c = new Config();
+        c.defaultRules();
+        c.rings.add(new Ring("Inner", 2, 0xFFF44336, new Pattern(4, 500, 150, true)));
+        c.rings.add(new Ring("Middle", 5, 0xFFFF9800, new Pattern(2, 500, 250, false)));
+        c.rings.add(new Ring("Outer", 10, 0xFFFFEB3B, new Pattern(1, 300, 200, false)));
+        return c;
+    }
+
+    private void defaultRules() {
+        for (Category k : Category.values()) {
+            Rule r = new Rule();
+            r.affiliation = k.defaultAffiliation;
+            r.ringAlert = k.defaultRingAlert;
+            r.approachAlert = k.defaultRingAlert;
+            rules.put(k, r);
+        }
+    }
+
+    public Rule rule(Category c) {
+        return rules.get(c);
+    }
+
+    public Watch match(Aircraft a) {
+        for (Watch w : watches)
+            if (w.matches(a))
+                return w;
+        return null;
+    }
+
+    public void sortRings() {
+        Collections.sort(rings, new Comparator<Ring>() {
+            @Override
+            public int compare(Ring a, Ring b) {
+                return Double.compare(a.radiusM, b.radiusM);
+            }
+        });
+    }
+
+    public double unitMeters() {
+        return "KM".equals(units) ? 1000 : "MI".equals(units) ? 1609.344 : Geo.NM;
+    }
+
+    public String distance(double m) {
+        return String.format(Locale.US, "%.1f %s", m / unitMeters(), units.toLowerCase(Locale.US));
+    }
+
+    public String toJson() {
+        Map<String, Object> m = new LinkedHashMap<String, Object>();
+        m.put("running", running);
+        m.put("online", online);
+        m.put("onlineAccepted", onlineAccepted);
+        m.put("onlineNoWarn", onlineNoWarn);
+        m.put("routeAccepted", routeAccepted);
+        m.put("routeNoWarn", routeNoWarn);
+        m.put("dbNoWarn", dbNoWarn);
+        m.put("updateNoWarn", updateNoWarn);
+        m.put("provider", provider);
+        m.put("pollSec", pollSec);
+        m.put("queryNm", queryNm);
+        m.put("local", local);
+        m.put("host", host);
+        m.put("port", port);
+        m.put("jsonUrl", jsonUrl);
+        m.put("gainDb", gainDb);
+        m.put("ppm", ppm);
+        m.put("rtlAgc", rtlAgc);
+        m.put("keepAwake", keepAwake);
+        m.put("keepPromptOff", keepPromptOff);
+        m.put("backgroundAsked", backgroundAsked);
+        m.put("routeLookup", routeLookup);
+        m.put("centerMode", centerMode);
+        if (!Double.isNaN(fixedLat) && !Double.isNaN(fixedLon)) {
+            m.put("fixedLat", fixedLat);
+            m.put("fixedLon", fixedLon);
+        }
+        m.put("units", units);
+        m.put("showRings", showRings);
+        m.put("showTrails", showTrails);
+        m.put("approachHoldMin", approachHoldMin);
+        m.put("approachInfo", approachInfo);
+        m.put("respectDnd", respectDnd);
+        m.put("standoffBasis", standoffBasis);
+        m.put("highlightSize", highlightSize);
+        m.put("ringOpacity", ringOpacity);
+        m.put("followAuto", followAuto);
+        m.put("followToDestination", followToDestination);
+        m.put("followMaxNm", followMaxNm);
+        m.put("trailsAll", trailsAll);
+        m.put("groundAircraft", groundAircraft);
+        m.put("muted", muted);
+        m.put("notifications", notifications);
+        m.put("approachEnabled", approachEnabled);
+        m.put("approachRadiusM", approachRadiusM);
+        m.put("approachHorizonSec", approachHorizonSec);
+        m.put("approachPattern", approachPattern.json());
+        m.put("emergencyEnabled", emergencyEnabled);
+        m.put("emergencyPattern", emergencyPattern.json());
+        m.put("detectPattern", detectPattern.json());
+        Map<String, Object> rs = new LinkedHashMap<String, Object>();
+        for (Map.Entry<Category, Rule> e : rules.entrySet()) {
+            Rule r = e.getValue();
+            Map<String, Object> o = new LinkedHashMap<String, Object>();
+            o.put("show", r.show);
+            o.put("aff", String.valueOf(r.affiliation));
+            o.put("ring", r.ringAlert);
+            o.put("detect", r.detectAlert);
+            o.put("approach", r.approachAlert);
+            rs.put(e.getKey().name(), o);
+        }
+        m.put("rules", rs);
+        List<Object> gl = new ArrayList<Object>();
+        for (Ring r : rings) {
+            Map<String, Object> o = new LinkedHashMap<String, Object>();
+            o.put("name", r.name);
+            o.put("radiusM", r.radiusM);
+            o.put("maxAltFt", r.maxAltFt);
+            o.put("enabled", r.enabled);
+            o.put("watchOnly", r.watchOnly);
+            o.put("exit", r.exitAlert);
+            List<Object> only = new ArrayList<Object>();
+            for (Category c : r.only)
+                only.add(c.name());
+            o.put("only", only);
+            o.put("pattern", r.pattern.json());
+            o.put("color", r.color);
+            gl.add(o);
+        }
+        m.put("rings", gl);
+        List<Object> wl = new ArrayList<Object>();
+        for (Watch w : watches) {
+            Map<String, Object> o = new LinkedHashMap<String, Object>();
+            o.put("kind", w.kind.name());
+            o.put("value", w.value);
+            o.put("aff", w.affiliation == 0 ? "" : String.valueOf(w.affiliation));
+            o.put("detect", w.detectAlert);
+            o.put("enabled", w.enabled);
+            wl.add(o);
+        }
+        m.put("watches", wl);
+        return Json.write(m);
+    }
+
+    public static Config fromJson(String text) {
+        Config c = new Config();
+        c.defaultRules();
+        Map<?, ?> m = (Map<?, ?>) Json.parse(text);
+        c.running = Json.bool(m, "running", c.running);
+        c.onlineAccepted = Json.bool(m, "onlineAccepted", false);
+        c.onlineNoWarn = Json.bool(m, "onlineNoWarn", false);
+        c.routeAccepted = Json.bool(m, "routeAccepted", false);
+        c.routeNoWarn = Json.bool(m, "routeNoWarn", false);
+        c.dbNoWarn = Json.bool(m, "dbNoWarn", false);
+        c.updateNoWarn = Json.bool(m, "updateNoWarn", false);
+        // nothing is sent out without a recorded agreement, including settings saved by older versions
+        c.online = c.onlineAccepted && Json.bool(m, "online", false);
+        c.provider = Json.str(m, "provider", c.provider);
+        c.pollSec = clamp((int) Json.num(m, "pollSec", c.pollSec), 2, 300);
+        c.queryNm = clamp((int) Json.num(m, "queryNm", c.queryNm), 1, 250);
+        c.local = Json.str(m, "local", c.local);
+        c.host = Json.str(m, "host", c.host);
+        c.port = clamp((int) Json.num(m, "port", c.port), 1, 65535);
+        c.jsonUrl = Json.str(m, "jsonUrl", c.jsonUrl);
+        c.gainDb = Json.num(m, "gainDb", c.gainDb);
+        c.ppm = clamp((int) Json.num(m, "ppm", c.ppm), -300, 300);
+        c.rtlAgc = Json.bool(m, "rtlAgc", c.rtlAgc);
+        c.keepAwake = Json.bool(m, "keepAwake", c.keepAwake);
+        c.keepPromptOff = Json.bool(m, "keepPromptOff", c.keepPromptOff);
+        c.backgroundAsked = Json.bool(m, "backgroundAsked", c.backgroundAsked);
+        c.routeLookup = c.routeAccepted && Json.bool(m, "routeLookup", false);
+        c.centerMode = Json.str(m, "centerMode", c.centerMode);
+        c.fixedLat = Json.num(m, "fixedLat", Double.NaN);
+        c.fixedLon = Json.num(m, "fixedLon", Double.NaN);
+        c.units = Json.str(m, "units", c.units);
+        c.showRings = Json.bool(m, "showRings", c.showRings);
+        c.showTrails = Json.bool(m, "showTrails", c.showTrails);
+        c.followAuto = Json.bool(m, "followAuto", c.followAuto);
+        c.followToDestination = Json.bool(m, "followToDestination", c.followToDestination);
+        c.followMaxNm = clamp((int) Json.num(m, "followMaxNm", c.followMaxNm), 10, 500);
+        c.respectDnd = Json.bool(m, "respectDnd", c.respectDnd);
+        c.highlightSize = clamp((int) Json.num(m, "highlightSize", 1), 0, 3);
+        c.standoffBasis = clamp((int) Json.num(m, "standoffBasis", 0), 0, 1);
+        c.ringOpacity = clamp((int) Json.num(m, "ringOpacity", c.ringOpacity), 10, 100);
+        c.approachInfo = clamp((int) Json.num(m, "approachInfo", c.approachInfo), 0, 2);
+        c.approachHoldMin = clamp((int) Json.num(m, "approachHoldMin", c.approachHoldMin), 0, 240);
+        c.trailsAll = Json.bool(m, "trailsAll", c.trailsAll);
+        c.groundAircraft = Json.bool(m, "groundAircraft", c.groundAircraft);
+        c.muted = Json.bool(m, "muted", c.muted);
+        c.notifications = Json.bool(m, "notifications", c.notifications);
+        c.approachEnabled = Json.bool(m, "approachEnabled", c.approachEnabled);
+        c.approachRadiusM = Json.num(m, "approachRadiusM", c.approachRadiusM);
+        c.approachHorizonSec = clamp((int) Json.num(m, "approachHorizonSec", c.approachHorizonSec), 30, 1800);
+        c.approachPattern = Pattern.from(m.get("approachPattern"), c.approachPattern);
+        c.emergencyEnabled = Json.bool(m, "emergencyEnabled", c.emergencyEnabled);
+        c.emergencyPattern = Pattern.from(m.get("emergencyPattern"), c.emergencyPattern);
+        c.detectPattern = Pattern.from(m.get("detectPattern"), c.detectPattern);
+        Object rs = m.get("rules");
+        if (rs instanceof Map) {
+            for (Map.Entry<?, ?> e : ((Map<?, ?>) rs).entrySet()) {
+                Category k = Category.byName(String.valueOf(e.getKey()), null);
+                if (k == null || !(e.getValue() instanceof Map))
+                    continue;
+                Map<?, ?> o = (Map<?, ?>) e.getValue();
+                Rule r = c.rules.get(k);
+                r.show = Json.bool(o, "show", r.show);
+                String a = Json.str(o, "aff", "");
+                if (a.length() == 1)
+                    r.affiliation = a.charAt(0);
+                r.ringAlert = Json.bool(o, "ring", r.ringAlert);
+                r.detectAlert = Json.bool(o, "detect", r.detectAlert);
+                r.approachAlert = Json.bool(o, "approach", r.approachAlert);
+            }
+        }
+        if (m.get("rings") instanceof List) {
+            for (Object x : (List<?>) m.get("rings")) {
+                Map<?, ?> o = (Map<?, ?>) x;
+                Ring r = new Ring();
+                r.name = Json.str(o, "name", r.name);
+                r.radiusM = Json.num(o, "radiusM", r.radiusM);
+                r.maxAltFt = (int) Json.num(o, "maxAltFt", 0);
+                r.enabled = Json.bool(o, "enabled", true);
+                r.watchOnly = Json.bool(o, "watchOnly", false);
+                r.exitAlert = Json.bool(o, "exit", false);
+                if (o.get("only") instanceof List)
+                    for (Object n : (List<?>) o.get("only")) {
+                        Category k = Category.byName(String.valueOf(n), null);
+                        if (k != null)
+                            r.only.add(k);
+                    }
+                r.pattern = Pattern.from(o.get("pattern"), r.pattern);
+                r.color = (int) Json.num(o, "color", r.color);
+                c.rings.add(r);
+            }
+        }
+        if (m.get("watches") instanceof List) {
+            for (Object x : (List<?>) m.get("watches")) {
+                Map<?, ?> o = (Map<?, ?>) x;
+                Watch w = new Watch();
+                for (WatchKind k : WatchKind.values())
+                    if (k.name().equals(o.get("kind")))
+                        w.kind = k;
+                w.value = Json.str(o, "value", "");
+                String a = Json.str(o, "aff", "");
+                w.affiliation = a.length() == 1 ? a.charAt(0) : 0;
+                w.detectAlert = Json.bool(o, "detect", true);
+                w.enabled = Json.bool(o, "enabled", true);
+                c.watches.add(w);
+            }
+        }
+        c.sortRings();
+        return c;
+    }
+
+    static int clamp(int v, int lo, int hi) {
+        return Math.max(lo, Math.min(hi, v));
+    }
+}

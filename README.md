@@ -10,7 +10,7 @@ An ATAK-CIV plugin that shows live aircraft on the ATAK map and warns you when t
 
 ## Install
 
-Download the signed build for your ATAK version from the [Releases](https://github.com/ApokalypsisCo/SkyWatch/releases) page and install it. Uninstall any older SkyWatch first. A plugin only loads in the ATAK version it was built for.
+Download the signed build for your ATAK version from the [Releases](https://github.com/ApokalypsisCo/SkyWatch/releases) page and install it.
 
 Then open SkyWatch from the ATAK toolbar. The Manual tab explains everything.
 

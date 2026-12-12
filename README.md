@@ -2,7 +2,7 @@
 
 An ATAK-CIV plugin that shows live aircraft on the ATAK map and warns you when they matter.
 
-- Real-time ADS-B from an RTL-SDR dongle, a network receiver (Beast, AVR, SBS, JSON, GDL90) or free online feeds. No API keys.
+- Real-time ADS-B from an SDR dongle, a network receiver (Beast, AVR, SBS, JSON, GDL90) or free online feeds. No API keys.
 - Offline aircraft database with type photos and capability notes.
 - Watch list by tail number, hex, type or callsign.
 - Geofence rings with their own vibration patterns, plus approach and countdown alerts.

@@ -37,7 +37,7 @@ import java.util.Set;
 final class MapLayer {
     private static final String PREFIX = "skywatch-";
     private static final double FT = 0.3048;
-    private static final int RED = 0xFFFF1744, ORANGE = 0xFFFF9100;
+    private static final int RED = 0xFFFF1744, ORANGE = 0xFFFF9100, GREY = 0xFF9E9E9E;
     private final MapView mapView;
     private final MapGroup group;
     private final Map<Integer, Marker> markers = new HashMap<Integer, Marker>();
@@ -60,6 +60,7 @@ final class MapLayer {
     private static final int HALO1 = 0xFF00E5FF, HALO2 = 0xFFFFEB3B;
     /** The aircraft marker last tapped on the map; its trail stays until another marker or empty map is tapped. */
     int tapped = -1;
+    private final Set<Integer> greyed = new HashSet<Integer>();
     private long tappedAt;
 
     /** ATAK sends different events for a press, a click and a confirmed click; any of them selects a marker. */
@@ -178,7 +179,8 @@ final class MapLayer {
         Set<Integer> present = new HashSet<Integer>();
         Map<Integer, Engine.View> byIcao = new HashMap<Integer, Engine.View>();
         for (Engine.View v : views) {
-            byIcao.put(v.a.icao, v);
+            if (!v.lost)
+                byIcao.put(v.a.icao, v);
             if (Double.isNaN(v.lat))
                 continue;
             present.add(v.a.icao);
@@ -190,6 +192,7 @@ final class MapLayer {
         prune(trails, present);
         prune(paths, present);
         history.keySet().retainAll(present);
+        greyed.retainAll(present);
         holds(engine, byIcao, now);
         rings(engine);
         haloEngine = engine;
@@ -387,7 +390,20 @@ final class MapLayer {
             if (!v.cotType.equals(m.getType()))
                 m.setType(v.cotType);
         }
+        // a lost aircraft keeps its symbol but is drawn grey; it returns to its normal colour if it is received again
+        if (v.lost) {
+            if (m.getColor() != GREY) {
+                m.setColor(GREY);
+                m.setTextColor(GREY);
+            }
+            greyed.add(a.icao);
+        } else if (greyed.remove(a.icao)) {
+            m.setColor(Marker.getAffiliationColor(v.cotType));
+            m.setTextColor(0xFFFFFFFF);
+        }
         String title = title(v);
+        if (v.lost)
+            title = "LOST " + new SimpleDateFormat("HH:mm", Locale.US).format(new Date(v.lostAt)) + " " + title;
         if (held.containsKey(a.icao))
             title = "APPR " + title;
         title += info(engine, v, "APPROACHING");        // time and distance, only while predicted to approach
@@ -447,7 +463,9 @@ final class MapLayer {
         boolean want = engine.config.showTrails && pts.size() > 1
                 && (engine.config.trailsAll || held.containsKey(icao) || v.watch != null || v.prediction != null || icao == selected || icao == tapped);
         if (want) {
-            line(trails, icao, "trail", v.category.color, 3).setPoints(pts.toArray(new GeoPoint[0]));
+            Polyline tl = line(trails, icao, "trail", v.category.color, 3);
+            tl.setPoints(pts.toArray(new GeoPoint[0]));
+            tl.setStrokeColor(v.lost ? GREY : v.category.color);
         } else {
             Polyline old = trails.remove(icao);
             if (old != null)
@@ -458,7 +476,7 @@ final class MapLayer {
     private void path(Engine engine, Engine.View v) {
         int icao = v.a.icao;
         // an alerted aircraft has its own lasting line
-        if (held.containsKey(icao) || v.prediction == null || Double.isNaN(v.a.track)
+        if (v.lost || held.containsKey(icao) || v.prediction == null || Double.isNaN(v.a.track)
                 || Double.isNaN(v.a.speedKt)) {
             Polyline old = paths.remove(icao);
             if (old != null)

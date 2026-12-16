@@ -1,4 +1,4 @@
-# SkyWatch 1.30: developer notes
+# SkyWatch 1.31: developer notes
 
 Live aircraft on the ATAK map from free online feeds and/or a local ADS-B receiver, with an offline
 aircraft database, watchlist, per-category map symbols, geofence rings with their own vibration
@@ -91,6 +91,9 @@ that course passes the approach zone; its line runs from the aircraft towards th
 
 ## Show on map
 "Show on map" on an aircraft's detail screen pans to it and draws two steady rings (cyan and yellow) around it for a minute, or until you tap Clear highlight or empty map. The rings stay the same size on screen at any zoom (Setup > Display > Highlight ring size changes that size), so the aircraft stands out in busy airspace.
+
+## Lost aircraft
+When an aircraft stops being received (it leaves the list after the usual 60 s or longer when online polling is slow), SkyWatch can keep its marker on the map, drawn grey and titled "LOST hh:mm", at the last reported position. Setup > Display > Show lost aircraft chooses which aircraft qualify (off, watched, approach alerts, both, all shown; default both) and Keep lost aircraft sets how long (5 min to 4 h, or until cleared; default 30 min). The aircraft keeps all its details, is listed in grey after the live aircraft, and is removed when it is received again. Lost aircraft never raise alerts and are not sent to add-ons. The grey tint uses the marker colour setting of ATAK; if a device shows the symbol in its normal colour, report it.
 
 ## Trails
 The Trails button cycles through all aircraft, watched / approaching / tapped only, and off. Tapping an aircraft

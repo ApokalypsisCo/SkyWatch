@@ -165,6 +165,8 @@ public final class Config {
     public boolean followToDestination;       // stop following at the destination, not at the distance limit
     public int followMaxNm = 100;             // how far beyond the detection range to keep following
     public int highlightSize = 1;             // Show on map ring size: 0 small, 1 medium, 2 large, 3 extra large
+    public int lostMode = 3;                  // lost aircraft stay on the map: 0 off, 1 watched, 2 approach alerts, 3 both, 4 all
+    public int lostMinutes = 30;              // how long they stay (minutes); 0 until cleared
     public int standoffBasis = 0;             // 0 alerts use the aircraft itself, 1 its stand-off distance (needs an add-on)
     public boolean respectDnd = true;         // alert vibration and tones follow the phone's do-not-disturb mode
     public int ringOpacity = 100;             // ring line opacity in percent (10..100)
@@ -271,6 +273,8 @@ public final class Config {
         m.put("respectDnd", respectDnd);
         m.put("standoffBasis", standoffBasis);
         m.put("highlightSize", highlightSize);
+        m.put("lostMode", lostMode);
+        m.put("lostMinutes", lostMinutes);
         m.put("ringOpacity", ringOpacity);
         m.put("followAuto", followAuto);
         m.put("followToDestination", followToDestination);
@@ -368,6 +372,8 @@ public final class Config {
         c.followMaxNm = clamp((int) Json.num(m, "followMaxNm", c.followMaxNm), 10, 500);
         c.respectDnd = Json.bool(m, "respectDnd", c.respectDnd);
         c.highlightSize = clamp((int) Json.num(m, "highlightSize", 1), 0, 3);
+        c.lostMode = clamp((int) Json.num(m, "lostMode", c.lostMode), 0, 4);
+        c.lostMinutes = clamp((int) Json.num(m, "lostMinutes", c.lostMinutes), 0, 1440);
         c.standoffBasis = clamp((int) Json.num(m, "standoffBasis", 0), 0, 1);
         c.ringOpacity = clamp((int) Json.num(m, "ringOpacity", c.ringOpacity), 10, 100);
         c.approachInfo = clamp((int) Json.num(m, "approachInfo", c.approachInfo), 0, 2);

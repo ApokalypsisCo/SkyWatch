@@ -14,6 +14,8 @@ Lists the aircraft being tracked, nearest first, with type, altitude, speed and 
 
 On the map each aircraft is one marker that moves smoothly between updates. The symbol follows the category you set on the Types tab.
 
+Lost aircraft: when an aircraft stops being received, its symbol can stay on the map in grey at the last known position, marked LOST with the time. Its details are kept, and it is listed in grey at the end of the Aircraft tab; tap it to see them or to remove it. It disappears if the aircraft is received again. Setup > Display chooses which aircraft are kept (none, watched, those that raised an approach alert, both, or all shown) and for how long (5 minutes to 4 hours, or until cleared). Lost aircraft never raise alerts.
+
 # Data sources and receivers
 Setup > Receiver chooses where aircraft come from. SkyWatch is not tied to one kind of hardware: it works with a USB dongle plugged into the phone, with a separate ADS-B receiver on your network or vehicle, with an in-flight traffic receiver, or with free online feeds.
 
@@ -64,7 +66,7 @@ Following beyond the detection range keeps an aircraft on the map after it leave
 Aircraft are grouped into categories such as airline, general aviation, military, law, fire, government and drone. For each category choose the map symbol (friendly, hostile, neutral or unknown) and whether it raises ring and approach alerts. Show hides a category from the map.
 
 # Trails and map display
-Setup > Display. Trails can show all aircraft, only watched, approaching or tapped ones, or be off. Tap an aircraft marker to give it a trail until you tap another marker or empty map. The Rings switch and the Ring opacity slider control the rings. Approach info shows time and distance on approach lines always, only when zoomed in, or not at all. Ground aircraft shows or hides aircraft on the ground. Highlight ring size (small to extra large) sets the size of the rings drawn by Show on map.
+Setup > Display. Trails can show all aircraft, only watched, approaching or tapped ones, or be off. Tap an aircraft marker to give it a trail until you tap another marker or empty map. The Rings switch and the Ring opacity slider control the rings. Approach info shows time and distance on approach lines always, only when zoomed in, or not at all. Ground aircraft shows or hides aircraft on the ground. Highlight ring size (small to extra large) sets the size of the rings drawn by Show on map. Show lost aircraft and Keep lost aircraft control the grey last-known-position symbols; Clear lost now removes them all.
 
 # Setup tab
 Tracking switches reception on and off. Receiver, poll time, units (nautical miles, miles or kilometres) and display settings are here, as is Keeping reception running.

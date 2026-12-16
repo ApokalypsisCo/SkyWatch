@@ -63,6 +63,8 @@ public final class Engine {
         Predictor.Result prediction;
         String routeNote;
         double reachM;      // stand-off distance reported by an add-on and used for alerts, else 0
+        boolean lost;       // no longer received: shown at its last known position
+        long lostAt;
     }
 
     interface Listener {
@@ -74,6 +76,7 @@ public final class Engine {
     final Config config;
     final TypeTable types = new TypeTable();
     final Store store = new Store();
+    final com.skywatch.atak.core.LostTracker lostTracker = new com.skywatch.atak.core.LostTracker();
     final LinkedList<AlertEngine.Event> log = new LinkedList<AlertEngine.Event>();
     List<View> views = new ArrayList<View>();
     AlertEngine.Center center;
@@ -582,6 +585,7 @@ public final class Engine {
         stopSources();
         following.clear();
         store.clear();
+        lostTracker.resetTracking();
         alerts.reset();
         if (!config.running)
             return;
@@ -715,6 +719,9 @@ public final class Engine {
                 log.removeLast();
             alerter.setRespectDnd(config.respectDnd);
             alerter.fire(events, config.muted, config.notifications);
+            for (AlertEngine.Event e : events)
+                if (e.kind == AlertEngine.Kind.APPROACH)
+                    lostTracker.approachAlerted(e.icao);
             if (config.approachHoldMin > 0)
                 for (AlertEngine.Event e : events)
                     if (e.kind == AlertEngine.Kind.APPROACH) {
@@ -754,11 +761,60 @@ public final class Engine {
                 return Double.compare(a, b);
             }
         });
-        views = next;
-        layer.update(this, next, now);
+        List<Aircraft> shown = new ArrayList<Aircraft>(next.size());
+        java.util.Set<Integer> watched = new java.util.HashSet<Integer>();
+        for (View v : next) {
+            shown.add(v.a);
+            if (v.watch != null)
+                watched.add(v.a.icao);
+        }
+        if (config.running)
+            lostTracker.update(shown, watched, config.lostMode, config.lostMinutes, now);
+        else
+            lostTracker.clear();
+        List<View> all = new ArrayList<View>(next);
+        for (com.skywatch.atak.core.LostTracker.Lost l : lostTracker.list())
+            all.add(lostView(l, now));
+        views = all;
+        layer.update(this, all, now);
         publishAircraft(next, now);
         if (listener != null)
             listener.onTick();
+    }
+
+    /** The view of an aircraft that is no longer received, at its last known position. */
+    View lostView(com.skywatch.atak.core.LostTracker.Lost l, long now) {
+        View v = view(l.a, now);
+        v.lost = true;
+        v.lostAt = l.lostAt;
+        v.prediction = null;
+        v.routeNote = null;
+        v.reachM = 0;
+        v.lat = l.a.lat;
+        v.lon = l.a.lon;
+        if (center != null) {
+            v.distance = Geo.distance(center.lat, center.lon, v.lat, v.lon);
+            v.bearing = Geo.bearing(center.lat, center.lon, v.lat, v.lon);
+        }
+        return v;
+    }
+
+    /** A lost aircraft by address, or null. */
+    View lostView(int icao) {
+        com.skywatch.atak.core.LostTracker.Lost l = lostTracker.get(icao);
+        return l == null ? null : lostView(l, System.currentTimeMillis());
+    }
+
+    int lostCount() {
+        return lostTracker.size();
+    }
+
+    void forgetLost(int icao) {
+        lostTracker.forget(icao);
+    }
+
+    void clearLost() {
+        lostTracker.clear();
     }
 
     /** True while an add-on has been heard from recently. */
@@ -921,6 +977,10 @@ public final class Engine {
     String details(View v) {
         Aircraft a = v.a;
         StringBuilder b = new StringBuilder();
+        if (v.lost)
+            b.append("SIGNAL LOST at ").append(new java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(new java.util.Date(v.lostAt)))
+                    .append(" (").append(ago(System.currentTimeMillis() - v.lostAt))
+                    .append(" ago). Showing the last known position and details.\n");
         b.append(v.category.title);
         if (v.watch != null)
             b.append("  (watchlist)");
@@ -967,6 +1027,14 @@ public final class Engine {
         b.append(t == null ? "No reference figures for " + (a.typeCode.length() == 0 ? "an unknown type" : a.typeCode)
                 : t.summary());
         return b.toString();
+    }
+
+    static String ago(long ms) {
+        long s = Math.max(0, ms / 1000);
+        if (s < 90)
+            return s + " s";
+        long m = s / 60;
+        return m < 120 ? m + " min" : (m / 60) + " h " + (m % 60) + " min";
     }
 
     private static String join(String a, String b) {

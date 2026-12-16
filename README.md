@@ -2,7 +2,7 @@
 
 An ATAK-CIV plugin that shows live aircraft on the ATAK map and warns you when they matter.
 
-- Real-time ADS-B from an SDR dongle, a network receiver (Beast, AVR, SBS, JSON, GDL90) or free online feeds. No API keys.
+- Real-time ADS-B from an RTL-SDR dongle, a network receiver (Beast, AVR, SBS, JSON, GDL90) or free online feeds. No API keys.
 - Offline aircraft database with type photos and capability notes.
 - Watch list by tail number, hex, type or callsign.
 - Geofence rings with their own vibration patterns, plus approach and countdown alerts.
@@ -10,7 +10,7 @@ An ATAK-CIV plugin that shows live aircraft on the ATAK map and warns you when t
 
 ## Install
 
-Download the signed build for your ATAK version from the [Releases](https://github.com/ApokalypsisCo/SkyWatch/releases) page and install it.
+Download the signed build for your ATAK version from the [Releases](https://github.com/ApokalypsisCo/SkyWatch/releases) page and install it. Uninstall any older SkyWatch first. A plugin only loads in the ATAK version it was built for.
 
 Then open SkyWatch from the ATAK toolbar. The Manual tab explains everything.
 

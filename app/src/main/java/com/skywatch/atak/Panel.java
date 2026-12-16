@@ -42,6 +42,7 @@ import java.util.Locale;
 public final class Panel extends DropDownReceiver implements DropDown.OnStateListener, Engine.Listener {
     public static final String SHOW = "com.skywatch.atak.SHOW";
     private static final String[] TABS = { "Aircraft", "Alerts", "Watch", "Zones", "Types", "Setup", "Manual" };
+    private static final int LOST_GREY = 0xFF9E9E9E;
     private static final String[] AFF_NAMES = { "Friendly", "Hostile", "Neutral", "Unknown" };
     private static final char[] AFF = { 'f', 'h', 'n', 'u' };
     private static final int[] RING_COLORS = { 0xFFF44336, 0xFFFF9800, 0xFFFFEB3B, 0xFF4CAF50, 0xFF03A9F4,
@@ -410,7 +411,8 @@ public final class Panel extends DropDownReceiver implements DropDown.OnStateLis
                 }
             }));
         List<Engine.View> list = engine.views;
-        ui.heading(content, list.size() + " aircraft");
+        int lostN = engine.lostCount();
+        ui.heading(content, (list.size() - lostN) + " aircraft" + (lostN > 0 ? ", " + lostN + " lost" : ""));
         int shown = 0;
         for (final Engine.View v : list) {
             if (shown++ >= 80) {
@@ -418,7 +420,8 @@ public final class Panel extends DropDownReceiver implements DropDown.OnStateLis
                 break;
             }
             Aircraft a = v.a;
-            LinearLayout card = ui.card(content, v.category.color, new View.OnClickListener() {
+            final int ink = v.lost ? LOST_GREY : v.category.color;
+            LinearLayout card = ui.card(content, ink, new View.OnClickListener() {
                 @Override
                 public void onClick(View x) {
                     detail = v.a.icao;
@@ -430,10 +433,13 @@ public final class Panel extends DropDownReceiver implements DropDown.OnStateLis
             String head = (v.watch != null ? "* " : "") + a.label();
             if (a.reg.length() > 0 && !a.reg.equals(a.label()))
                 head += "  " + a.reg;
-            ui.text(card, head, 15, Color.WHITE, true);
+            ui.text(card, head, 15, v.lost ? LOST_GREY : Color.WHITE, true);
+            if (v.lost)
+                ui.text(card, "SIGNAL LOST " + Engine.ago(System.currentTimeMillis() - v.lostAt) + " ago, last known position",
+                        12, LOST_GREY, true);
             TypeTable.Info t = engine.types.get(a.typeCode);
             String what = t != null ? t.name : a.desc.length() > 0 ? a.desc : a.typeCode;
-            ui.text(card, v.category.title + (what.length() > 0 ? " - " + what : ""), 13, v.category.color, false);
+            ui.text(card, v.category.title + (what.length() > 0 ? " - " + what : ""), 13, ink, false);
             StringBuilder s = new StringBuilder();
             if (!Double.isNaN(v.distance))
                 s.append(engine.config.distance(v.distance)).append(' ').append(Geo.compass(v.bearing)).append("  ");
@@ -448,6 +454,8 @@ public final class Panel extends DropDownReceiver implements DropDown.OnStateLis
                 ui.note(card, "Max " + t.maxKt + (t.maxKt.startsWith("Mach") ? "" : " kt")
                         + (t.ceilingFt.length() > 0 ? ", ceiling " + t.ceilingFt + " ft" : "")
                         + (t.crew.length() > 0 ? ", crew " + t.crew : ""));
+            if (v.lost)
+                continue;
             if (AlertEngine.emergency(a.squawk) != null)
                 ui.text(card, "SQUAWK " + a.squawk + " " + AlertEngine.emergency(a.squawk), 13, 0xFFFF5252, true);
             if (v.prediction != null)
@@ -457,9 +465,17 @@ public final class Panel extends DropDownReceiver implements DropDown.OnStateLis
         }
     }
 
+    private static String lostTime(int minutes) {
+        if (minutes <= 0)
+            return "until cleared";
+        return minutes < 60 ? minutes + " min" : (minutes / 60) + " h";
+    }
+
     private Engine.View find(int icao) {
         Aircraft a = engine.store.get(icao);
-        return a == null ? null : engine.view(a, System.currentTimeMillis());
+        if (a == null)
+            return engine.lostView(icao);
+        return engine.view(a, System.currentTimeMillis());
     }
 
     private void drawDetail() {
@@ -475,8 +491,17 @@ public final class Panel extends DropDownReceiver implements DropDown.OnStateLis
             return;
         }
         final Aircraft a = v.a;
-        ui.text(content, a.label(), 20, Color.WHITE, true);
+        ui.text(content, a.label(), 20, v.lost ? LOST_GREY : Color.WHITE, true);
         engine.photos.addTo(ui, content, a.typeCode);
+        if (v.lost)
+            ui.buttons(content, ui.pill("Remove from map", false, new View.OnClickListener() {
+                @Override
+                public void onClick(View x) {
+                    engine.forgetLost(a0(v));
+                    detail = -1;
+                    draw();
+                }
+            }));
         ui.buttons(content, ui.pill("Show on map", true, new View.OnClickListener() {
             @Override
             public void onClick(View x) {
@@ -1585,6 +1610,39 @@ public final class Panel extends DropDownReceiver implements DropDown.OnStateLis
                     }
                 }));
         ui.note(content, "Size of the rings that Show on map draws around an aircraft. Tap to cycle.");
+
+        ui.buttons(content, option("Show lost aircraft: " + com.skywatch.atak.core.LostTracker.MODE_NAMES[c.lostMode], false,
+                new Runnable() {
+                    @Override
+                    public void run() {
+                        c.lostMode = (c.lostMode + 1) % com.skywatch.atak.core.LostTracker.MODE_NAMES.length;
+                        saved();
+                    }
+                }));
+        ui.note(content, "When an aircraft is no longer received, keep its symbol (in grey) at the last known position. "
+                + "Choose which aircraft: none, watched, those that raised an approach alert, both, or all shown. Tap to cycle.");
+        ui.buttons(content, option("Keep lost aircraft: " + lostTime(c.lostMinutes), false, new Runnable() {
+            @Override
+            public void run() {
+                final int[] m = com.skywatch.atak.core.LostTracker.MINUTES;
+                String[] names = new String[m.length];
+                for (int i = 0; i < m.length; i++)
+                    names[i] = lostTime(m[i]);
+                ui.choose("Keep lost aircraft on the map", names, new Ui.Index() {
+                    @Override
+                    public void accept(int i) {
+                        c.lostMinutes = m[i];
+                        saved();
+                    }
+                });
+            }
+        }), option("Clear lost now (" + engine.lostCount() + ")", false, new Runnable() {
+            @Override
+            public void run() {
+                engine.clearLost();
+                draw();
+            }
+        }));
 
         ui.heading(content, "Offline aircraft database").setTag("section");
         ui.note(content, engine.dbStatus);

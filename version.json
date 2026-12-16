@@ -1,5 +1,5 @@
 {
-  "version": "1.30",
-  "notes": "Smaller highlight ring with an adjustable size.",
+  "version": "1.31",
+  "notes": "Lost aircraft stay on the map in a muted colour at their last known position.",
   "url": "https://github.com/ApokalypsisCo/SkyWatch/releases"
 }

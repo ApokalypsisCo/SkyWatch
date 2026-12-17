@@ -16,6 +16,15 @@ public final class Store {
 
     private final Map<Integer, Aircraft> map = new HashMap<Integer, Aircraft>();
     private Enricher enricher;
+    private final Map<String, long[]> counts = new HashMap<String, long[]>();
+
+    /** Number of reports received so far from each source. */
+    public synchronized Map<String, Long> counts() {
+        Map<String, Long> out = new HashMap<String, Long>();
+        for (Map.Entry<String, long[]> e : counts.entrySet())
+            out.put(e.getKey(), e.getValue()[0]);
+        return out;
+    }
 
     public synchronized void setEnricher(Enricher e) {
         enricher = e;
@@ -24,6 +33,12 @@ public final class Store {
     }
 
     public synchronized void apply(Report r, long now) {
+        long[] n = counts.get(r.source);
+        if (n == null) {
+            n = new long[1];
+            counts.put(r.source, n);
+        }
+        n[0]++;
         Aircraft a = map.get(r.icao);
         if (a == null) {
             if (map.size() >= MAX)

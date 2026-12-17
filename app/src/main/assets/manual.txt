@@ -4,7 +4,7 @@ SkyWatch shows aircraft on the ATAK map from free online feeds and/or a receiver
 1. Open SkyWatch from the toolbar button. The first start unpacks the offline aircraft database; allow a minute.
 2. Setup tab: choose where aircraft come from (Receiver) or turn on online tracking. Online tracking shows a warning first.
 3. Zones tab: choose the centre point (my position, map centre or a pinned point) and edit the rings.
-4. Types tab: choose the map symbol and which categories raise alerts.
+4. Setup > Aircraft types: choose the map symbol and which categories raise alerts.
 5. Watch tab: add the tail numbers, hex codes, types or callsign prefixes you care about.
 
 Defaults: online feeds are off until you agree to the warning; rings are 2, 5 and 10 nautical miles; airline and general aviation do not raise ring or approach alerts.
@@ -12,12 +12,12 @@ Defaults: online feeds are off until you agree to the warning; rings are 2, 5 an
 # Aircraft tab
 Lists the aircraft being tracked, nearest first, with type, altitude, speed and distance. Tap one for its detail screen: registration, type and what it can do, operator, squawk, route if known, a type photo if one is bundled, and buttons to share it to teammates, add it to the watch list or follow it beyond range. Show on map pans to the aircraft and draws two steady rings (cyan and yellow) around it for a minute, so it stands out in busy airspace. Tap Clear highlight, or tap empty map, to remove them sooner. Selecting an aircraft draws its trail.
 
-On the map each aircraft is one marker that moves smoothly between updates. The symbol follows the category you set on the Types tab.
+On the map each aircraft is one marker that moves smoothly between updates. The symbol follows the category you set under Setup > Aircraft types.
 
 Lost aircraft: when an aircraft stops being received, its symbol can stay on the map in grey at the last known position, marked LOST with the time. Its details are kept, and it is listed in grey at the end of the Aircraft tab; tap it to see them or to remove it. It disappears if the aircraft is received again. Setup > Display chooses which aircraft are kept (none, watched, those that raised an approach alert, both, or all shown) and for how long (5 minutes to 4 hours, or until cleared). Lost aircraft never raise alerts.
 
 # Data sources and receivers
-Setup > Receiver chooses where aircraft come from. SkyWatch is not tied to one kind of hardware: it works with a USB dongle plugged into the phone, with a separate ADS-B receiver on your network or vehicle, with an in-flight traffic receiver, or with free online feeds.
+Setup > Receiver chooses where aircraft come from (the Receiver tab shows how well it is working). SkyWatch is not tied to one kind of hardware: it works with a USB dongle plugged into the phone, with a separate ADS-B receiver on your network or vehicle, with an in-flight traffic receiver, or with free online feeds.
 
 Plugged into the phone:
 - USB dongle: any RTL-SDR style dongle (RTL2832U chip) works with no driver app. This includes the FlightAware Pro Stick and Pro Stick Plus, Nooelec NESDR, RTL-SDR Blog V3 and V4 and many generic dongles, with R820T, R820T2, R828D, E4000, FC0012, FC0013 or FC2580 tuners. Plug it in with an OTG adapter, attach a 1090 MHz antenna and allow the USB prompt. If your dongle is not recognised, tell the developer its vendor and product ID.
@@ -41,14 +41,21 @@ Shows the alert log and the master switches.
 - Emergency alerts covers squawks 7500, 7600 and 7700 (and GDL90 emergency codes).
 - Respect do-not-disturb (on by default): the phone's do-not-disturb mode silences alert vibration and tones. Turn it off, after confirming, if alerts must come through do-not-disturb.
 - Clear approach lines removes the lasting approach lines from the map.
+- Quiet hours (section): a daily window, for example 22:00 to 07:00, in which alerts are still listed, saved and posted as silent notifications but make no tone or vibration. Emergencies still sound unless you switch that off, after confirming.
+- Saved alert history (section): every alert is also saved on the phone, so the list survives restarts. View shows the newest 200, Export CSV writes a file you can send through ATAK, and Clear erases it.
+- Recent alerts (section) lists the latest alerts; tap one to open the aircraft.
 
 Alert types: ring (an aircraft enters a ring), exit (leaves a ring, if set), watch (matches your list), approach (predicted to pass close), emergency and follow (signal lost or ended). Each has its own vibration pattern; use Test in the pattern editor to feel it. A more important pattern interrupts a lesser one.
 
 # Watch tab
 Add entries by tail number, hex address, type code, callsign prefix or operator text. Matching aircraft raise a watch alert and are marked on the map. Search database looks an aircraft up in the offline database. Look up a type opens the type reference with approximate performance figures and a photo.
 
+Share list saves the watchlist as a small file and offers ATAK's send dialog, so teammates can get it. Import list reads a watchlist file, either adding the entries or replacing the list. Put files in the import folder shown in the dialog, or import a file that arrived through ATAK.
+
+Aircraft notes (section, bottom): add a short note, for example "local news helicopter", from an aircraft's detail screen with Add note. The note shows in the details. Tap a note in the list to edit or remove it.
+
 # Zones tab
-Zones and Setup are split into sections; tap a heading to open or close it.
+Zones, Setup, Alerts, Receiver and the end of Watch are split into sections; tap a heading to open or close it.
 
 The centre can be your position, the map centre or a pinned point. Rings are circles around the centre, each with a radius, an optional altitude ceiling, colour, its own vibration pattern and options such as exit alerts or watch-list only. Deleting a ring asks for confirmation.
 
@@ -60,16 +67,37 @@ Approach warnings predict where an aircraft will be using its track and speed (a
 
 Stand-off add-on: SkyWatch has a hook for other plugins that report a stand-off distance (how far an aircraft's weapons could reach) for particular aircraft. The setting "Alerts use" chooses whether ring alerts, approach prediction and the countdown use the aircraft itself (default) or its stand-off distance. The button can only be changed while such an add-on is connected; Zones shows whether one is.
 
+Each ring has a wait time (in the ring editor): the seconds before the same aircraft can alert again on that ring. It stops aircraft circling at the edge of a ring from repeating the alert. Zero uses the standard 60 seconds.
+
 Following beyond the detection range keeps an aircraft on the map after it leaves your area, up to a distance limit or its destination. Online tracking asks the feed for those aircraft with one extra request per update. A receiver cannot follow beyond its own range.
 
-# Types tab
-Aircraft are grouped into categories such as airline, general aviation, military, law, fire, government and drone. For each category choose the map symbol (friendly, hostile, neutral or unknown) and whether it raises ring and approach alerts. Show hides a category from the map.
+# Aircraft types (Setup)
+In Setup, the Aircraft types section: aircraft are grouped into categories such as airline, general aviation, military, law, fire, government and drone. For each category choose the map symbol (friendly, hostile, neutral or unknown) and whether it raises ring and approach alerts. Show hides a category from the map.
+
+# Receiver tab
+Everything about how well your own receiver is working. Tap a heading to open or close it.
+
+Receiver health: messages per second from your own receiver, the aircraft it hears now, how many aircraft have a position, the farthest contact with its direction, and how many of the 36 directions have been heard. A warning appears if nothing has arrived for 30 seconds. Online reports are counted separately, so this tells you about the receiver, not the internet.
+
+Range plot: SkyWatch remembers the farthest aircraft your own receiver has heard in each 10 degree direction, for several altitude bands, and saves it so it builds up over days. Show on map draws it around the receiver. Green is the area out to the farthest contact. Grey is a direction where nothing has been heard. Orange is a direction where the terrain allows a longer range than was heard even though plenty of aircraft passed, which usually points to the antenna position, cable, a filter or interference. A yellow outline shows what terrain and the radio horizon allow.
+
+The altitude slider chooses which aircraft count: up to 2,000 ft, 5,000, 10,000, 20,000, any altitude, or all altitudes. Everything up to it shows the farthest contact at or below that altitude; This band only shows that one band. Low altitudes show how well the receiver does near the horizon; high altitudes show its true reach. Forget after N days drops old records so a moved antenna does not keep old results. Plot opacity sets how solid the colours are. Reset plot erases the records.
+
+Terrain check: compares the range plot with what the terrain and the curve of the Earth allow, using ATAK's elevation data. It needs elevation data loaded in ATAK for the area; without it only the radio horizon is used and the screen says so. It uses the upper limit of the chosen altitude band, and it knows terrain only, not buildings, trees or roofs. Set the antenna height above the ground, because a few metres changes the result. Recalculate terrain repeats the calculation.
+
+Receiver position: the plot is measured from the receiver. Phone position uses where the phone is, which is right only while parked. Fixed position uses a saved point, which is needed for a network receiver somewhere else, and while moving. Use my position now saves the phone's current position.
+
+Only your own receivers count (USB dongle, rtl_tcp, network receivers, GDL90). Online feeds and replays never feed the plot.
+
+Recording and replay: Recording saves aircraft positions, about one every 3 seconds per aircraft, to a CSV file in the recordings folder, up to 25 MB per file. Each file can be replayed (positions play back on the map and through alerts and rings; live tracking pauses until the replay ends or you press Stop replay, and speed can be 1, 2, 4 or 8 times), converted to KML for Google Earth, sent through ATAK, or deleted. Replays are marked with the source "replay" and never feed the range plot.
+
+Export aircraft now saves the aircraft on the map right now as a CSV or KML file and offers ATAK's send dialog.
 
 # Trails and map display
-Setup > Display. Trails can show all aircraft, only watched, approaching or tapped ones, or be off. Tap an aircraft marker to give it a trail until you tap another marker or empty map. The Rings switch and the Ring opacity slider control the rings. Approach info shows time and distance on approach lines always, only when zoomed in, or not at all. Ground aircraft shows or hides aircraft on the ground. Highlight ring size (small to extra large) sets the size of the rings drawn by Show on map. Show lost aircraft and Keep lost aircraft control the grey last-known-position symbols; Clear lost now removes them all.
+Setup > Display. Trails can show all aircraft, only watched, approaching or tapped ones, or be off. Tap an aircraft marker to give it a trail until you tap another marker or empty map. The Rings switch and the Ring opacity slider control the rings. Approach info shows time and distance on approach lines always, only when zoomed in, or not at all. Ground aircraft shows or hides aircraft on the ground. The altitude filter (Show from and Show up to) hides aircraft outside the altitudes you set; watched aircraft, emergencies and aircraft without a reported altitude always stay. Highlight ring size (small to extra large) sets the size of the rings drawn by Show on map. Show lost aircraft and Keep lost aircraft control the grey last-known-position symbols; Clear lost now removes them all.
 
 # Setup tab
-Tracking switches reception on and off. Receiver, poll time, units (nautical miles, miles or kilometres) and display settings are here, as is Keeping reception running.
+Tracking switches reception on and off. Receiver, poll time, units (nautical miles, miles or kilometres), display settings (including the altitude filter) and Aircraft types are here, as is Keeping reception running.
 
 Keeping reception running: Android may stop ATAK in the background. SkyWatch holds a wake lock while receiving and offers to open ATAK's Android settings page where Battery can be set to Unrestricted. On some phones also turn off "put unused apps to sleep", allow auto-start and keep ATAK pinned in recent apps. Heat in a vehicle is a common cause, so keep the phone out of direct sun and charging on a good cable. Setup shows how Android last ended ATAK, which helps find the cause.
 
@@ -95,7 +123,7 @@ Limits: adsb.fi allows about 1 request per second for personal non-commercial us
 - Aircraft appear late or in jumps: raise the poll time only if you hit the request limit; markers move smoothly between updates.
 - ATAK closes in a vehicle: see Keeping reception running under Setup and read the note on how Android last ended ATAK.
 - USB dongle not found: check the OTG adapter, allow the USB prompt, and try another cable. Other RTL-SDR style dongles should also work; if yours is not recognised, the Rtl-sdr driver app option may still work.
-- No alerts: check Mute, the category switches on the Types tab and each ring's options.
+- No alerts: check Mute, Quiet hours, the category switches under Setup > Aircraft types and each ring's options.
 - Alerts silent: Respect do-not-disturb may be on while the phone is in do-not-disturb.
 
 # About

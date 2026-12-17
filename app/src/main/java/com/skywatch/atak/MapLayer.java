@@ -53,6 +53,7 @@ final class MapLayer {
     private int highlighted = -1;
     private long highlightUntil;
     private Polyline halo1, halo2;       // fallback only
+    private final java.util.List<Polyline> plotLines = new java.util.ArrayList<Polyline>();
     private Marker haloMarker;
     private com.atakmap.coremap.maps.assets.Icon haloIcon;
     private boolean haloFailed;
@@ -710,9 +711,69 @@ final class MapLayer {
     void dispose() {
         disposed = true;
         removeHalo();
+        plotLines.clear();
         for (String type : TAP_EVENTS)
             mapView.getMapEventDispatcher().removeMapEventListener(type, tapListener);
         group.clearItems();
         mapView.getRootGroup().removeGroup(group);
+    }
+
+    // ------------------------------------------------------------ receiver range plot
+
+    /** Draws the range plot outlines; opacity is a percentage. */
+    void overlay(java.util.List<com.skywatch.atak.core.PlotShapes.Shape> shapes, int opacity) {
+        if (disposed)
+            return;
+        while (plotLines.size() > shapes.size()) {
+            Polyline old = plotLines.remove(plotLines.size() - 1);
+            group.removeItem(old);
+        }
+        int stroke = Math.round(255 * Math.max(10, Math.min(100, opacity)) / 100f);
+        int fill = Math.round(stroke * 0.55f);
+        for (int i = 0; i < shapes.size(); i++) {
+            com.skywatch.atak.core.PlotShapes.Shape sh = shapes.get(i);
+            int color;
+            boolean filled = true;
+            switch (sh.kind) {
+                case HEARD:
+                    color = 0x4CAF50;
+                    break;
+                case SUSPECT:
+                    color = 0xFF9800;
+                    break;
+                case LIMIT:
+                    color = 0xFFEB3B;
+                    filled = false;
+                    break;
+                default:
+                    color = 0x9E9E9E;
+                    break;
+            }
+            Polyline l = i < plotLines.size() ? plotLines.get(i) : null;
+            boolean fresh = false;
+            if (l == null || l.getGroup() == null) {
+                l = plain(PREFIX + "plot-" + i, 0xFF000000 | color, 2);
+                if (i < plotLines.size())
+                    plotLines.set(i, l);
+                else
+                    plotLines.add(l);
+                fresh = true;
+            }
+            l.setStyle(l.getStyle() | Polyline.STYLE_CLOSED_MASK | (filled ? Polyline.STYLE_FILLED_MASK : 0));
+            l.setStrokeColor((stroke << 24) | color);
+            l.setFillColor(filled ? (fill << 24) | color : 0);
+            GeoPoint[] pts = new GeoPoint[sh.lat.length];
+            for (int k = 0; k < pts.length; k++)
+                pts[k] = new GeoPoint(sh.lat[k], sh.lon[k]);
+            l.setPoints(pts);
+            if (fresh)
+                add(l);
+        }
+    }
+
+    void clearOverlay() {
+        for (Polyline l : plotLines)
+            group.removeItem(l);
+        plotLines.clear();
     }
 }

@@ -93,6 +93,7 @@ public final class Engine {
     private volatile int addonCount;
     final Alerter alerter;
     private final MapLayer layer;
+    final Receiver receiver;
     private final File dir;
     final TypePhotos photos;
     final KeepAlive keepAlive;
@@ -134,6 +135,7 @@ public final class Engine {
         keepAlive = new KeepAlive(mapView.getContext(), dir, Sources.VERSION);
         alerter = new Alerter(mapView.getContext());
         layer = new MapLayer(mapView);
+        receiver = new Receiver(this, layer, config, dir);
     }
 
     void start() {
@@ -148,6 +150,7 @@ public final class Engine {
         stopSources();
         alerter.dispose();
         keepAlive.close();
+        receiver.close();
         layer.dispose();
         closeDb();
     }
@@ -581,7 +584,19 @@ public final class Engine {
         alerter.fire(out, config.muted, config.notifications);
     }
 
+    /** Ends every live source and clears what they delivered, for a replay of recorded positions. */
+    void stopLive() {
+        stopSources();
+        following.clear();
+        store.clear();
+        lostTracker.resetTracking();
+        alerts.reset();
+        keepAlive.hold(false, false);
+    }
+
     void restartSources() {
+        if (receiver != null && receiver.replaying())
+            return;         // a replay is running: live sources come back when it ends
         stopSources();
         following.clear();
         store.clear();
@@ -700,6 +715,7 @@ public final class Engine {
     private void update() {
         long now = System.currentTimeMillis();
         keepAlive.heartbeat();
+        receiver.feed(now);
         center = currentCenter();
         query = center == null ? null : new double[] { center.lat, center.lon, queryRadiusNm() };
         if (local instanceof Sources.Tcp && center != null)
@@ -709,6 +725,7 @@ public final class Engine {
         // with slow online polling, aircraft must survive from one answer to the next
         long keep = online == null ? 60000 : Math.max(60000, online.intervalMs * 2 + 15000);
         List<Aircraft> list = store.snapshot(now, keep);
+        receiver.tick(list, now);
         if (config.running) {
             List<AlertEngine.Event> events = alerts.evaluate(list, center, config, types,
                     routes == null ? null : routes.known,
@@ -717,8 +734,22 @@ public final class Engine {
                 log.addFirst(events.get(i));
             while (log.size() > 100)
                 log.removeLast();
+            receiver.log(events);
             alerter.setRespectDnd(config.respectDnd);
-            alerter.fire(events, config.muted, config.notifications);
+            if (quietNow() && !events.isEmpty()) {
+                // quiet hours: still listed and posted, but no sound or vibration (emergencies may be allowed)
+                List<AlertEngine.Event> loud = new ArrayList<AlertEngine.Event>();
+                List<AlertEngine.Event> soft = new ArrayList<AlertEngine.Event>();
+                for (AlertEngine.Event e : events)
+                    if (e.kind == AlertEngine.Kind.EMERGENCY && config.quietEmergency)
+                        loud.add(e);
+                    else
+                        soft.add(e);
+                alerter.fire(soft, true, config.notifications);
+                alerter.fire(loud, config.muted, config.notifications);
+            } else {
+                alerter.fire(events, config.muted, config.notifications);
+            }
             for (AlertEngine.Event e : events)
                 if (e.kind == AlertEngine.Kind.APPROACH)
                     lostTracker.approachAlerted(e.icao);
@@ -747,6 +778,8 @@ public final class Engine {
             if (!rule.show && v.watch == null && !emergency)
                 continue;
             if (a.onGround && !config.groundAircraft && v.watch == null)
+                continue;
+            if (v.watch == null && !emergency && !altitudeShown(a))
                 continue;
             next.add(v);
         }
@@ -780,6 +813,22 @@ public final class Engine {
         publishAircraft(next, now);
         if (listener != null)
             listener.onTick();
+    }
+
+    /** True while quiet hours are on and the local time is inside them. */
+    boolean quietNow() {
+        java.util.Calendar c = java.util.Calendar.getInstance();
+        return com.skywatch.atak.core.Quiet.active(config.quietEnabled, config.quietStartMin, config.quietEndMin,
+                c.get(java.util.Calendar.HOUR_OF_DAY) * 60 + c.get(java.util.Calendar.MINUTE));
+    }
+
+    /** The altitude filter; aircraft that do not report an altitude are always shown. */
+    private boolean altitudeShown(Aircraft a) {
+        if (Double.isNaN(a.altFt))
+            return true;
+        if (config.altMinFt > 0 && a.altFt < config.altMinFt)
+            return false;
+        return config.altMaxFt <= 0 || a.altFt <= config.altMaxFt;
     }
 
     /** The view of an aircraft that is no longer received, at its last known position. */
@@ -987,6 +1036,7 @@ public final class Engine {
         line(b, "Tail number", a.reg);
         line(b, "Callsign", a.callsign);
         line(b, "ICAO hex", a.hex());
+        line(b, "Your note", receiver.notes.get(a.hex().replace("~", "")));
         line(b, "Type", (a.typeCode + " " + a.desc).trim());
         line(b, "Operator", a.operator);
         line(b, "Listed as", join(a.listCategory, a.tags));

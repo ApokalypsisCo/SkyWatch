@@ -41,7 +41,7 @@ import java.util.Locale;
 /** The side panel. */
 public final class Panel extends DropDownReceiver implements DropDown.OnStateListener, Engine.Listener {
     public static final String SHOW = "com.skywatch.atak.SHOW";
-    private static final String[] TABS = { "Aircraft", "Alerts", "Watch", "Zones", "Types", "Setup", "Manual" };
+    private static final String[] TABS = { "Aircraft", "Alerts", "Watch", "Zones", "Receiver", "Setup", "Manual" };
     private static final int LOST_GREY = 0xFF9E9E9E;
     private static final String[] AFF_NAMES = { "Friendly", "Hostile", "Neutral", "Unknown" };
     private static final char[] AFF = { 'f', 'h', 'n', 'u' };
@@ -60,13 +60,15 @@ public final class Panel extends DropDownReceiver implements DropDown.OnStateLis
     private final java.util.Set<String> openSections = new java.util.HashSet<String>();
     private boolean open;
     private long lastDraw;
-    private TextView liveStatus;
+    private TextView liveStatus, healthView, replayView;
     private boolean picking;
 
     Panel(MapView mapView, Engine engine) {
         super(mapView);
         this.engine = engine;
         ui = new Ui(mapView.getContext());
+        openSections.add("Receiver health");
+        openSections.add("Recent alerts");
         root = ui.column();
         root.setBackgroundColor(Ui.BG);
         tabs = ui.row();
@@ -158,6 +160,10 @@ public final class Panel extends DropDownReceiver implements DropDown.OnStateLis
         if (liveStatus != null)
             liveStatus.setText(statusText());
         long now = System.currentTimeMillis();
+        if (healthView != null)
+            healthView.setText(engine.receiver.health(now));
+        if (replayView != null)
+            replayView.setText(engine.receiver.replayStatus());
         // only the live lists redraw by themselves; forms stay put while being used
         if ((tab == 0 && detail < 0 || tab == 1) && now - lastDraw >= 3000)
             draw();
@@ -192,6 +198,8 @@ public final class Panel extends DropDownReceiver implements DropDown.OnStateLis
         }
         content.removeAllViews();
         liveStatus = null;
+        healthView = null;
+        replayView = null;
         try {
             if (tab == 0 && detail >= 0)
                 drawDetail();
@@ -204,7 +212,7 @@ public final class Panel extends DropDownReceiver implements DropDown.OnStateLis
             else if (tab == 3)
                 drawZones();
             else if (tab == 4)
-                drawTypes();
+                drawReceiver();
             else if (tab == 5)
                 drawSetup();
             else
@@ -539,6 +547,14 @@ public final class Panel extends DropDownReceiver implements DropDown.OnStateLis
                     addWatch(new Config.Watch(Config.WatchKind.TYPE, a.typeCode));
             }
         }));
+        final String noteHex = a.hex().replace("~", "");
+        ui.buttons(content, ui.pill(engine.receiver.notes.get(noteHex).length() == 0 ? "Add note" : "Edit note", false,
+                new View.OnClickListener() {
+                    @Override
+                    public void onClick(View x) {
+                        editNote(noteHex);
+                    }
+                }));
         final boolean following = engine.isFollowing(a.icao);
         ui.buttons(content, ui.pill(following ? "Stop following" : "Follow beyond range", following,
                 new View.OnClickListener() {
@@ -671,6 +687,8 @@ public final class Panel extends DropDownReceiver implements DropDown.OnStateLis
                             });
                 }
             }));
+        drawQuietAndHistory();
+        ui.heading(content, "Recent alerts").setTag("section");
         if (engine.log.isEmpty())
             ui.note(content, "No alerts yet.");
         SimpleDateFormat f = new SimpleDateFormat("HH:mm:ss", Locale.US);
@@ -690,6 +708,149 @@ public final class Panel extends DropDownReceiver implements DropDown.OnStateLis
             ui.text(card, f.format(new Date(e.time)) + "  " + e.title, 13, Color.WHITE, true);
             ui.note(card, e.text);
         }
+        collapseSections();
+    }
+
+    private String clock(int min) {
+        return com.skywatch.atak.core.Quiet.clock(min);
+    }
+
+    private void pickTime(final int current, final Ui.IntValue done) {
+        new android.app.TimePickerDialog(ui.c, new android.app.TimePickerDialog.OnTimeSetListener() {
+            @Override
+            public void onTimeSet(android.widget.TimePicker view, int hour, int minute) {
+                done.accept(hour * 60 + minute);
+            }
+        }, current / 60, current % 60, true).show();
+    }
+
+    private void drawQuietAndHistory() {
+        final Config c = engine.config;
+        ui.heading(content, "Quiet hours").setTag("section");
+        ui.buttons(content, option(c.quietEnabled ? "Quiet hours ON" : "Quiet hours OFF", c.quietEnabled, new Runnable() {
+            @Override
+            public void run() {
+                c.quietEnabled = !c.quietEnabled;
+                saved();
+            }
+        }), option("Emergencies still sound", c.quietEmergency, new Runnable() {
+            @Override
+            public void run() {
+                if (c.quietEmergency) {
+                    ui.confirm("Silence emergencies in quiet hours?",
+                            "Emergency squawks (7500, 7600, 7700) will also make no sound or vibration during quiet hours.",
+                            "Silence them", new Runnable() {
+                                @Override
+                                public void run() {
+                                    c.quietEmergency = false;
+                                    saved();
+                                }
+                            });
+                } else {
+                    c.quietEmergency = true;
+                    saved();
+                }
+            }
+        }));
+        ui.buttons(content, option("From " + clock(c.quietStartMin), false, new Runnable() {
+            @Override
+            public void run() {
+                pickTime(c.quietStartMin, new Ui.IntValue() {
+                    @Override
+                    public void accept(int v) {
+                        c.quietStartMin = v;
+                        saved();
+                    }
+                });
+            }
+        }), option("Until " + clock(c.quietEndMin), false, new Runnable() {
+            @Override
+            public void run() {
+                pickTime(c.quietEndMin, new Ui.IntValue() {
+                    @Override
+                    public void accept(int v) {
+                        c.quietEndMin = v;
+                        saved();
+                    }
+                });
+            }
+        }));
+        ui.note(content, "During quiet hours alerts are still listed, saved and posted as silent notifications, "
+                + "but make no tone or vibration." + (engine.quietNow() ? " Quiet hours are active now." : ""));
+
+        ui.heading(content, "Saved alert history").setTag("section");
+        ui.note(content, "Every alert is saved on the phone, so the list survives restarts.");
+        ui.buttons(content, option("View", false, new Runnable() {
+            @Override
+            public void run() {
+                showHistory();
+            }
+        }), option("Export CSV", false, new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    offerFile("Alert history exported", engine.receiver.exportHistory());
+                } catch (java.io.IOException e) {
+                    toast("Export failed: " + e.getMessage());
+                }
+            }
+        }), option("Clear", false, new Runnable() {
+            @Override
+            public void run() {
+                ui.confirm("Clear saved history?", "This erases every saved alert from the phone.", "Clear",
+                        new Runnable() {
+                            @Override
+                            public void run() {
+                                engine.receiver.clearHistory();
+                                toast("History cleared");
+                            }
+                        });
+            }
+        }));
+    }
+
+    private void showHistory() {
+        java.util.List<com.skywatch.atak.core.History.Entry> l = engine.receiver.history(200);
+        StringBuilder b = new StringBuilder();
+        for (com.skywatch.atak.core.History.Entry e : l)
+            b.append(com.skywatch.atak.core.History.when(e.time)).append("  ").append(e.title).append('\n')
+                    .append("   ").append(e.text).append("\n\n");
+        if (l.isEmpty())
+            b.append("No saved alerts yet.");
+        showText("Saved alerts (newest 200)", b.toString());
+    }
+
+    private void showText(String title, String text) {
+        ScrollView sv = new ScrollView(ui.c);
+        TextView t = new TextView(ui.c);
+        t.setText(text);
+        t.setTextSize(13);
+        t.setPadding(ui.dp(16), ui.dp(8), ui.dp(16), ui.dp(8));
+        sv.addView(t);
+        new AlertDialog.Builder(ui.c).setTitle(title).setView(sv).setPositiveButton("Close", null).show();
+    }
+
+    /** Tells the user where a file was saved and offers to send it through ATAK. */
+    private void offerFile(String title, final java.io.File f) {
+        new AlertDialog.Builder(ui.c).setTitle(title)
+                .setMessage("Saved to " + f.getPath() + "\n\nYou can send it to teammates or other apps through ATAK.")
+                .setPositiveButton("Send", new android.content.DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(android.content.DialogInterface d, int w) {
+                        String err = engine.receiver.send(f);
+                        if (err != null)
+                            toast(err);
+                    }
+                }).setNegativeButton("Close", null).show();
+    }
+
+    private void askInt(String title, int current, final int lo, final int hi, final Ui.IntValue done) {
+        ui.ask(title, String.valueOf(current), true, new Ui.Text() {
+            @Override
+            public void accept(String s) {
+                done.accept(parse(s, 0, lo, hi));
+            }
+        });
     }
 
     // ------------------------------------------------------------ watchlist
@@ -709,6 +870,25 @@ public final class Panel extends DropDownReceiver implements DropDown.OnStateLis
 
     private void drawWatch() {
         ui.note(content, "Watched aircraft are always shown, listed first and included in every ring.");
+        ui.buttons(content, ui.pill("Share list", false, new View.OnClickListener() {
+            @Override
+            public void onClick(View x) {
+                if (engine.config.watches.isEmpty()) {
+                    toast("The watchlist is empty");
+                    return;
+                }
+                try {
+                    offerFile("Watchlist exported", engine.receiver.exportWatchlist());
+                } catch (java.io.IOException e) {
+                    toast("Export failed: " + e.getMessage());
+                }
+            }
+        }), ui.pill("Import list", false, new View.OnClickListener() {
+            @Override
+            public void onClick(View x) {
+                importList();
+            }
+        }));
         ui.buttons(content, ui.pill("Add entry", true, new View.OnClickListener() {
             @Override
             public void onClick(View x) {
@@ -764,6 +944,72 @@ public final class Panel extends DropDownReceiver implements DropDown.OnStateLis
             ui.note(card, w.kind.title + " - " + affName(w.affiliation) + (w.detectAlert ? " - alert when detected" : "")
                     + (w.enabled ? "" : " - OFF"));
         }
+        ui.heading(content, "Aircraft notes (" + engine.receiver.notes.size() + ")").setTag("section");
+        ui.note(content, "Add a note from an aircraft's detail screen. Tap one here to edit or remove it.");
+        for (final String[] n : engine.receiver.notes.list()) {
+            LinearLayout card = ui.card(content, 0xFF8FC4FF, new View.OnClickListener() {
+                @Override
+                public void onClick(View x) {
+                    editNote(n[0]);
+                }
+            });
+            ui.text(card, n[0], 14, Color.WHITE, true);
+            ui.note(card, n[1]);
+        }
+        collapseSections();
+    }
+
+    private void editNote(final String hex) {
+        ui.ask("Note for " + hex + " (empty removes it)", engine.receiver.notes.get(hex), false, new Ui.Text() {
+            @Override
+            public void accept(String s) {
+                engine.receiver.setNote(hex, s);
+                draw();
+            }
+        });
+    }
+
+    private void importList() {
+        final java.util.List<java.io.File> files = engine.receiver.importCandidates();
+        if (files.isEmpty()) {
+            new AlertDialog.Builder(ui.c).setTitle("Import watchlist")
+                    .setMessage("No watchlist files found. Put a file made by Share list in\n"
+                            + engine.receiver.importFolder() + "\n(files received through ATAK usually appear in "
+                            + "ATAK's import list instead).").setPositiveButton("OK", null).show();
+            return;
+        }
+        String[] names = new String[files.size()];
+        for (int i = 0; i < names.length; i++)
+            names[i] = files.get(i).getName();
+        ui.choose("Import which file?", names, new Ui.Index() {
+            @Override
+            public void accept(int i) {
+                final java.io.File f = files.get(i);
+                new AlertDialog.Builder(ui.c).setTitle("Import " + f.getName())
+                        .setMessage("Add the entries to your watchlist, or replace the whole list?")
+                        .setPositiveButton("Add", new android.content.DialogInterface.OnClickListener() {
+                            @Override
+                            public void onClick(android.content.DialogInterface d, int w) {
+                                finishImport(f, false);
+                            }
+                        }).setNeutralButton("Replace", new android.content.DialogInterface.OnClickListener() {
+                            @Override
+                            public void onClick(android.content.DialogInterface d, int w) {
+                                finishImport(f, true);
+                            }
+                        }).setNegativeButton("Cancel", null).show();
+            }
+        });
+    }
+
+    private void finishImport(java.io.File f, boolean replace) {
+        int n = engine.receiver.importWatchlist(f, replace);
+        if (n < 0) {
+            toast("That is not a SkyWatch watchlist file");
+            return;
+        }
+        toast((replace ? "Replaced with " : "Added ") + n + " entries");
+        saved();
     }
 
     private CheckBox check(LinearLayout l, String label, boolean value) {
@@ -1141,6 +1387,8 @@ public final class Panel extends DropDownReceiver implements DropDown.OnStateLis
                 String.format(Locale.US, "%.2f", r.radiusM / c.unitMeters()), true);
         final EditText alt = ui.field(l, "Only below this altitude in feet MSL (0 = any)",
                 String.valueOf(r.maxAltFt), true);
+        final EditText cool = ui.field(l, "Seconds before the same aircraft can alert here again (0 = 60)",
+                String.valueOf(r.cooldownSec), true);
         final CheckBox on = check(l, "Enabled", r.enabled);
         final CheckBox watch = check(l, "Watchlist aircraft only", r.watchOnly);
         final CheckBox exit = check(l, "Also alert on leaving", r.exitAlert);
@@ -1191,6 +1439,7 @@ public final class Panel extends DropDownReceiver implements DropDown.OnStateLis
                 r.name = name.getText().toString().trim();
                 r.radiusM = Math.max(100, Math.min(250 * Geo.NM, Ui.number(radius, 5) * c.unitMeters()));
                 r.maxAltFt = (int) Math.max(0, Ui.number(alt, 0));
+                r.cooldownSec = (int) Math.max(0, Math.min(3600, Ui.number(cool, 0)));
                 r.enabled = on.isChecked();
                 r.watchOnly = watch.isChecked();
                 r.exitAlert = exit.isChecked();
@@ -1454,7 +1703,7 @@ public final class Panel extends DropDownReceiver implements DropDown.OnStateLis
                 }));
         ui.note(content, "Sends airline-style callsigns to adsbdb.com to find the scheduled destination. "
                 + "Military and police flights normally have none. Airline approach alerts also need Approach "
-                + "switched on for Airline / cargo under Types.");
+                + "switched on for Airline / cargo under Setup > Aircraft types.");
 
         ui.heading(content, "Receiver").setTag("section");
         ui.buttons(content, local("None", "OFF", 0), local("USB dongle", "USB", 0),
@@ -1593,6 +1842,35 @@ public final class Panel extends DropDownReceiver implements DropDown.OnStateLis
             }
         }));
 
+        ui.buttons(content, option("Show from: " + (c.altMinFt > 0 ? c.altMinFt + " ft" : "any altitude"), c.altMinFt > 0,
+                new Runnable() {
+                    @Override
+                    public void run() {
+                        askInt("Show only aircraft at or above this altitude in feet (0 = no limit)", c.altMinFt, 0,
+                                100000, new Ui.IntValue() {
+                                    @Override
+                                    public void accept(int v) {
+                                        c.altMinFt = v;
+                                        saved();
+                                    }
+                                });
+                    }
+                }), option("Show up to: " + (c.altMaxFt > 0 ? c.altMaxFt + " ft" : "any altitude"), c.altMaxFt > 0,
+                        new Runnable() {
+                            @Override
+                            public void run() {
+                                askInt("Show only aircraft at or below this altitude in feet (0 = no limit)", c.altMaxFt,
+                                        0, 100000, new Ui.IntValue() {
+                                            @Override
+                                            public void accept(int v) {
+                                                c.altMaxFt = v;
+                                                saved();
+                                            }
+                                        });
+                            }
+                        }));
+        ui.note(content, "The altitude filter hides aircraft outside these limits. Watched aircraft, emergencies and "
+                + "aircraft that do not report an altitude always stay.");
         ui.slider(content, "Ring opacity", "%", 10, 100, c.ringOpacity, new Ui.IntValue() {
             @Override
             public void accept(int v) {
@@ -1695,6 +1973,8 @@ public final class Panel extends DropDownReceiver implements DropDown.OnStateLis
             }
         }));
         ui.note(content, "The check only tells you; install new versions through your usual TAK.gov route.");
+        ui.heading(content, "Aircraft types (symbols and alerts)").setTag("section");
+        drawTypes();
         collapseSections();
     }
 
@@ -1741,6 +2021,281 @@ public final class Panel extends DropDownReceiver implements DropDown.OnStateLis
         int at = content.indexOfChild(head);
         content.addView(body, at + 1);
         return body;
+    }
+
+    // ------------------------------------------------------------ receiver
+
+    private void plotChanged() {
+        engine.save();
+        engine.receiver.refresh();
+        draw();
+    }
+
+    private void drawReceiver() {
+        final Config c = engine.config;
+        final Receiver rx = engine.receiver;
+        ui.heading(content, "Receiver health").setTag("section");
+        healthView = ui.text(content, rx.health(System.currentTimeMillis()), 13, Color.WHITE, false);
+        ui.note(content, "Counts only what your own receiver hears. Online data is listed separately.");
+
+        ui.heading(content, "Range plot").setTag("section");
+        ui.note(content, "Shows how far your receiver hears in each direction. Green: heard out to the farthest "
+                + "contact. Grey: nothing heard. Orange: the terrain allows more than was heard, although there was "
+                + "plenty of traffic (look at the antenna, cable or interference). Yellow outline: what terrain and "
+                + "the radio horizon allow at the chosen altitude.");
+        ui.buttons(content, option(c.plotShow ? "Show on map ON" : "Show on map OFF", c.plotShow, new Runnable() {
+            @Override
+            public void run() {
+                c.plotShow = !c.plotShow;
+                plotChanged();
+            }
+        }), option(c.plotTerrain ? "Terrain check ON" : "Terrain check OFF", c.plotTerrain, new Runnable() {
+            @Override
+            public void run() {
+                c.plotTerrain = !c.plotTerrain;
+                plotChanged();
+            }
+        }));
+        final int bands = RangePlotBands.COUNT;
+        final TextView altLabel = ui.text(content, "Altitude: " + altName(c), 13, Color.WHITE, false);
+        android.widget.SeekBar bar = new android.widget.SeekBar(ui.c);
+        bar.setMax(bands);
+        bar.setProgress(c.plotBand < 0 ? bands : c.plotBand);
+        bar.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(android.widget.SeekBar b, int p, boolean user) {
+                altLabel.setText("Altitude: " + com.skywatch.atak.core.RangePlot.label(p >= bands ? -1 : p, c.plotBandOnly));
+            }
+
+            @Override
+            public void onStartTrackingTouch(android.widget.SeekBar b) {
+            }
+
+            @Override
+            public void onStopTrackingTouch(android.widget.SeekBar b) {
+                c.plotBand = b.getProgress() >= bands ? -1 : b.getProgress();
+                plotChanged();
+            }
+        });
+        content.addView(bar);
+        ui.buttons(content, option(c.plotBandOnly ? "This band only" : "Everything up to it", c.plotBandOnly,
+                new Runnable() {
+                    @Override
+                    public void run() {
+                        c.plotBandOnly = !c.plotBandOnly;
+                        plotChanged();
+                    }
+                }), option("Forget: " + (c.plotFadeDays == 0 ? "never" : "after " + c.plotFadeDays + " days"),
+                        c.plotFadeDays > 0, new Runnable() {
+                            @Override
+                            public void run() {
+                                int[] steps = { 0, 7, 30, 90 };
+                                int at = 0;
+                                for (int i = 0; i < steps.length; i++)
+                                    if (steps[i] == c.plotFadeDays)
+                                        at = i;
+                                c.plotFadeDays = steps[(at + 1) % steps.length];
+                                plotChanged();
+                            }
+                        }));
+        ui.slider(content, "Plot opacity", "%", 10, 100, c.plotOpacity, new Ui.IntValue() {
+            @Override
+            public void accept(int v) {
+                c.plotOpacity = v;
+                engine.save();
+                rx.refresh();
+            }
+        });
+        ui.note(content, rx.terrainStatus() + " The terrain check uses the altitude band's upper limit (40,000 ft "
+                + "for all altitudes). It knows terrain only, not buildings or trees.");
+        ui.buttons(content, option("Recalculate terrain", false, new Runnable() {
+            @Override
+            public void run() {
+                rx.recomputeTerrainNow();
+                draw();
+            }
+        }), option("Reset plot", false, new Runnable() {
+            @Override
+            public void run() {
+                ui.confirm("Reset the range plot?", "This erases every saved range record.", "Reset", new Runnable() {
+                    @Override
+                    public void run() {
+                        rx.resetPlot();
+                        draw();
+                    }
+                });
+            }
+        }));
+
+        ui.heading(content, "Receiver position").setTag("section");
+        ui.note(content, "The plot is measured from the receiver. With the phone as the receiver, use Phone "
+                + "position while parked. If the receiver is somewhere else, or you are moving, set a fixed position.");
+        ui.buttons(content, option("Phone position", "PHONE".equals(c.rxMode), new Runnable() {
+            @Override
+            public void run() {
+                c.rxMode = "PHONE";
+                plotChanged();
+            }
+        }), option("Fixed position", "FIXED".equals(c.rxMode), new Runnable() {
+            @Override
+            public void run() {
+                if (Double.isNaN(c.rxLat)) {
+                    double[] p = rx.phone();
+                    if (p == null) {
+                        toast("The phone position is not known yet");
+                        return;
+                    }
+                    c.rxLat = p[0];
+                    c.rxLon = p[1];
+                }
+                c.rxMode = "FIXED";
+                plotChanged();
+            }
+        }));
+        ui.buttons(content, option("Use my position now", false, new Runnable() {
+            @Override
+            public void run() {
+                double[] p = rx.phone();
+                if (p == null) {
+                    toast("The phone position is not known yet");
+                    return;
+                }
+                c.rxLat = p[0];
+                c.rxLon = p[1];
+                c.rxMode = "FIXED";
+                plotChanged();
+            }
+        }), option("Antenna: " + c.antennaM + " m above ground", false, new Runnable() {
+            @Override
+            public void run() {
+                askInt("Antenna height above the ground in metres (0 to 500)", c.antennaM, 0, 500,
+                        new Ui.IntValue() {
+                            @Override
+                            public void accept(int v) {
+                                c.antennaM = v;
+                                plotChanged();
+                            }
+                        });
+            }
+        }));
+        double[] at = rx.position();
+        ui.note(content, "Receiver position: " + (at == null ? "not known yet" : String.format(Locale.US,
+                "%.5f, %.5f", at[0], at[1])));
+
+        ui.heading(content, "Recording and replay").setTag("section");
+        ui.note(content, "Recording saves aircraft positions to a file on the phone. A replay plays one back on the "
+                + "map and through the alerts, which is useful for training and for checking your zones. Live tracking "
+                + "pauses during a replay.");
+        if (rx.replaying()) {
+            replayView = ui.text(content, rx.replayStatus(), 13, Color.WHITE, false);
+            ui.buttons(content, option(rx.replayPaused() ? "Resume" : "Pause", false, new Runnable() {
+                @Override
+                public void run() {
+                    rx.pauseReplay(!rx.replayPaused());
+                    draw();
+                }
+            }), option("Speed " + rx.replaySpeed() + "x", false, new Runnable() {
+                @Override
+                public void run() {
+                    int s = rx.replaySpeed();
+                    rx.setSpeed(s >= 8 ? 1 : s * 2);
+                    draw();
+                }
+            }), option("Stop replay", true, new Runnable() {
+                @Override
+                public void run() {
+                    rx.stopReplay();
+                    draw();
+                }
+            }));
+        } else {
+            ui.buttons(content, option(c.recording ? "Recording ON" : "Recording OFF", c.recording, new Runnable() {
+                @Override
+                public void run() {
+                    c.recording = !c.recording;
+                    saved();
+                }
+            }));
+        }
+        if (rx.recordStatus.length() > 0)
+            ui.note(content, rx.recordStatus);
+        for (final java.io.File f : rx.recordings()) {
+            LinearLayout card = ui.card(content, 0xFF8FC4FF, null);
+            ui.text(card, f.getName(), 13, Color.WHITE, true);
+            ui.note(card, (f.length() / 1024) + " KB");
+            ui.buttons(card, option("Replay", false, new Runnable() {
+                @Override
+                public void run() {
+                    ui.confirm("Start replay?", "Live tracking pauses until the replay ends or you stop it.",
+                            "Replay", new Runnable() {
+                                @Override
+                                public void run() {
+                                    rx.startReplay(f);
+                                    draw();
+                                }
+                            });
+                }
+            }), option("KML", false, new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        offerFile("KML exported", rx.exportRecordingKml(f));
+                    } catch (java.io.IOException e) {
+                        toast(e.getMessage());
+                    }
+                }
+            }), option("Send CSV", false, new Runnable() {
+                @Override
+                public void run() {
+                    String err = rx.send(f);
+                    if (err != null)
+                        toast(err);
+                }
+            }), option("Delete", false, new Runnable() {
+                @Override
+                public void run() {
+                    ui.confirm("Delete recording?", f.getName(), "Delete", new Runnable() {
+                        @Override
+                        public void run() {
+                            rx.deleteRecording(f);
+                            draw();
+                        }
+                    });
+                }
+            }));
+        }
+
+        ui.heading(content, "Export aircraft now").setTag("section");
+        ui.note(content, "Saves the aircraft on the map right now, with the position, altitude and speed of each.");
+        ui.buttons(content, option("CSV file", false, new Runnable() {
+            @Override
+            public void run() {
+                exportNow(false);
+            }
+        }), option("KML file", false, new Runnable() {
+            @Override
+            public void run() {
+                exportNow(true);
+            }
+        }));
+        collapseSections();
+    }
+
+    private void exportNow(boolean kml) {
+        try {
+            offerFile(kml ? "KML exported" : "CSV exported", engine.receiver.exportAircraftNow(engine.views, kml));
+        } catch (java.io.IOException e) {
+            toast(e.getMessage());
+        }
+    }
+
+    private static String altName(Config c) {
+        return com.skywatch.atak.core.RangePlot.label(c.plotBand, c.plotBandOnly);
+    }
+
+    /** The altitude slider has one position for each band, and one more for all altitudes. */
+    private static final class RangePlotBands {
+        static final int COUNT = com.skywatch.atak.core.RangePlot.BANDS;
     }
 
     // ------------------------------------------------------------ manual

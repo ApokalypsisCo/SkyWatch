@@ -68,6 +68,7 @@ public final class Config {
         public List<Category> only = new ArrayList<Category>();      // empty = by category settings
         public Pattern pattern = new Pattern(1, 400, 200, false);
         public int color = 0xFFFFC107;
+        public int cooldownSec;              // quiet time after leaving before the same aircraft can alert again; 0 = 60 s
 
         public Ring() {
         }
@@ -174,6 +175,23 @@ public final class Config {
     public int approachHoldMin = 10;          // how long an alerted approach line stays; 0: only while predicted
     public boolean showTrails = true;
     public boolean groundAircraft = false;
+    public int altMinFt;                      // show only aircraft at or above this altitude; 0 = no limit
+    public int altMaxFt;                      // show only aircraft at or below this altitude; 0 = no limit
+    // quiet hours: alerts are still listed but make no sound or vibration
+    public boolean quietEnabled;
+    public int quietStartMin = 22 * 60, quietEndMin = 7 * 60;
+    public boolean quietEmergency = true;     // emergency squawks still sound during quiet hours
+    // receiver health and range plot
+    public String rxMode = "PHONE";           // PHONE: the receiver is where the phone is; FIXED: rxLat/rxLon
+    public double rxLat = Double.NaN, rxLon = Double.NaN;
+    public int antennaM = 3;                  // antenna height above the ground, metres
+    public boolean plotShow;
+    public int plotBand = -1;                 // -1 all altitudes, else an altitude band of RangePlot
+    public boolean plotBandOnly;              // only that band instead of everything up to it
+    public boolean plotTerrain = true;        // compare with what the terrain allows
+    public int plotOpacity = 40;              // fill opacity in percent (10..100)
+    public int plotFadeDays;                  // forget records older than this; 0 = keep
+    public boolean recording;                 // save positions to a file for replay
     // alerts
     public boolean muted;
     public boolean notifications = true;
@@ -281,6 +299,25 @@ public final class Config {
         m.put("followMaxNm", followMaxNm);
         m.put("trailsAll", trailsAll);
         m.put("groundAircraft", groundAircraft);
+        m.put("altMinFt", altMinFt);
+        m.put("altMaxFt", altMaxFt);
+        m.put("quietEnabled", quietEnabled);
+        m.put("quietStartMin", quietStartMin);
+        m.put("quietEndMin", quietEndMin);
+        m.put("quietEmergency", quietEmergency);
+        m.put("rxMode", rxMode);
+        if (!Double.isNaN(rxLat) && !Double.isNaN(rxLon)) {
+            m.put("rxLat", rxLat);
+            m.put("rxLon", rxLon);
+        }
+        m.put("antennaM", antennaM);
+        m.put("plotShow", plotShow);
+        m.put("plotBand", plotBand);
+        m.put("plotBandOnly", plotBandOnly);
+        m.put("plotTerrain", plotTerrain);
+        m.put("plotOpacity", plotOpacity);
+        m.put("plotFadeDays", plotFadeDays);
+        m.put("recording", recording);
         m.put("muted", muted);
         m.put("notifications", notifications);
         m.put("approachEnabled", approachEnabled);
@@ -317,6 +354,7 @@ public final class Config {
             o.put("only", only);
             o.put("pattern", r.pattern.json());
             o.put("color", r.color);
+            o.put("cooldown", r.cooldownSec);
             gl.add(o);
         }
         m.put("rings", gl);
@@ -380,6 +418,23 @@ public final class Config {
         c.approachHoldMin = clamp((int) Json.num(m, "approachHoldMin", c.approachHoldMin), 0, 240);
         c.trailsAll = Json.bool(m, "trailsAll", c.trailsAll);
         c.groundAircraft = Json.bool(m, "groundAircraft", c.groundAircraft);
+        c.altMinFt = clamp((int) Json.num(m, "altMinFt", 0), 0, 100000);
+        c.altMaxFt = clamp((int) Json.num(m, "altMaxFt", 0), 0, 100000);
+        c.quietEnabled = Json.bool(m, "quietEnabled", false);
+        c.quietStartMin = clamp((int) Json.num(m, "quietStartMin", c.quietStartMin), 0, 1439);
+        c.quietEndMin = clamp((int) Json.num(m, "quietEndMin", c.quietEndMin), 0, 1439);
+        c.quietEmergency = Json.bool(m, "quietEmergency", true);
+        c.rxMode = "FIXED".equals(Json.str(m, "rxMode", "PHONE")) ? "FIXED" : "PHONE";
+        c.rxLat = Json.num(m, "rxLat", Double.NaN);
+        c.rxLon = Json.num(m, "rxLon", Double.NaN);
+        c.antennaM = clamp((int) Json.num(m, "antennaM", c.antennaM), 0, 500);
+        c.plotShow = Json.bool(m, "plotShow", false);
+        c.plotBand = clamp((int) Json.num(m, "plotBand", -1), -1, RangePlot.BANDS - 1);
+        c.plotBandOnly = Json.bool(m, "plotBandOnly", false);
+        c.plotTerrain = Json.bool(m, "plotTerrain", true);
+        c.plotOpacity = clamp((int) Json.num(m, "plotOpacity", c.plotOpacity), 10, 100);
+        c.plotFadeDays = clamp((int) Json.num(m, "plotFadeDays", 0), 0, 365);
+        c.recording = Json.bool(m, "recording", false);
         c.muted = Json.bool(m, "muted", c.muted);
         c.notifications = Json.bool(m, "notifications", c.notifications);
         c.approachEnabled = Json.bool(m, "approachEnabled", c.approachEnabled);
@@ -424,6 +479,7 @@ public final class Config {
                     }
                 r.pattern = Pattern.from(o.get("pattern"), r.pattern);
                 r.color = (int) Json.num(o, "color", r.color);
+                r.cooldownSec = clamp((int) Json.num(o, "cooldown", 0), 0, 3600);
                 c.rings.add(r);
             }
         }

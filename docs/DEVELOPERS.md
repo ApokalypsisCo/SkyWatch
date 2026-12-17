@@ -1,4 +1,4 @@
-# SkyWatch 1.31: developer notes
+# SkyWatch 1.32: developer notes
 
 Live aircraft on the ATAK map from free online feeds and/or a local ADS-B receiver, with an offline
 aircraft database, watchlist, per-category map symbols, geofence rings with their own vibration
@@ -68,6 +68,15 @@ callsign` and `double[] lat, lon, alt_ft, track, speed_kt` (NaN where unknown), 
 An aircraft with reach counts as inside a ring, or the approach area, when its reach touches it, and the approach
 prediction and countdown use the same enlarged radius. Without an add-on nothing changes.
 
+## Receiver tab, history, notes and recordings (1.32)
+- Layout: tabs are Aircraft, Alerts, Watch, Zones, Receiver, Setup, Manual. The type table moved into Setup (section "Aircraft types"). Sections open and close by tapping a heading (Panel.collapseSections).
+- `Receiver.java` holds range plot, terrain check, health numbers, saved alert history, notes, recording/replay and export/sharing. Files are in `atak/tools/skywatch/`: `rangeplot.txt`, `notes.json`, `history.csv`, `recordings/`, `export/`, `import/`.
+- Range plot (`core/RangePlot`): farthest contact per 10 degree sector and altitude band, only from own receivers (sources `SDR`, `receiver`, `GDL90`); online feeds and `replay` are ignored. `core/PlotShapes` turns it into polygons (heard, no data, suspect, terrain limit) that `MapLayer.overlay` draws.
+- Terrain check (`core/Radio`): 4/3-earth radio horizon plus terrain blocking along each sector's centre bearing, sampled from ATAK's `ElevationManager`; unknown ground counts as sea level; calculated on a background thread when the position or antenna height changes.
+- Quiet hours (`core/Quiet`): Engine splits events into silent and loud (emergencies stay loud unless switched off). Ring cooldown: `Config.Ring.cooldownSec` replaces the fixed 60 s re-entry time.
+- Recording: `core/Recording` CSV lines (one per aircraft about every 3 s, 25 MB cap) with replay through `Store` under source `replay`; live sources stop during a replay (`Engine.stopLive`) and restart when it ends. KML conversion is in `Recording.kml`.
+- Watchlist sharing (`core/WatchShare`): JSON file `{"skywatch":"watchlist","entries":[...]}`; ATAK's send dialog is used for sending.
+
 ## Licensing
 SkyWatch is GPL-2.0-or-later because it links GPL code (librtlsdr). See LICENSE, NOTICE and licenses/.
 Anyone you give the plugin APK to is entitled to this source.
@@ -93,7 +102,7 @@ that course passes the approach zone; its line runs from the aircraft towards th
 "Show on map" on an aircraft's detail screen pans to it and draws two steady rings (cyan and yellow) around it for a minute, or until you tap Clear highlight or empty map. The rings stay the same size on screen at any zoom (Setup > Display > Highlight ring size changes that size), so the aircraft stands out in busy airspace.
 
 ## Lost aircraft
-When an aircraft stops being received (it leaves the list after the usual 60 s or longer when online polling is slow), SkyWatch can keep its marker on the map, drawn in a muted, darkened version of its normal colour and titled "LOST hh:mm", at the last reported position. Setup > Display > Show lost aircraft chooses which aircraft qualify (off, watched, approach alerts, both, all shown; default both) and Keep lost aircraft sets how long (5 min to 4 h, or until cleared; default 30 min). The aircraft keeps all its details, is listed in grey text after the live aircraft, and is removed when it is received again. Lost aircraft never raise alerts and are not sent to add-ons. The tint uses the marker colour setting of ATAK, which darkens the original colour rather than giving a true grey.
+When an aircraft stops being received (it leaves the list after the usual 60 s or longer when online polling is slow), SkyWatch can keep its marker on the map, drawn grey and titled "LOST hh:mm", at the last reported position. Setup > Display > Show lost aircraft chooses which aircraft qualify (off, watched, approach alerts, both, all shown; default both) and Keep lost aircraft sets how long (5 min to 4 h, or until cleared; default 30 min). The aircraft keeps all its details, is listed in grey after the live aircraft, and is removed when it is received again. Lost aircraft never raise alerts and are not sent to add-ons. The grey tint uses the marker colour setting of ATAK; if a device shows the symbol in its normal colour, report it.
 
 ## Trails
 The Trails button cycles through all aircraft, watched / approaching / tapped only, and off. Tapping an aircraft
@@ -120,7 +129,7 @@ vibrate and sound through do-not-disturb.
 
 ## Map visibility
 SkyWatch aircraft, rings and trails stay on the map even when ATAK's Overlay Manager has the matching
-marker category switched off. To hide them, use Types > Show, the ring and trail switches under Setup,
+marker category switched off. To hide them, use Setup > Aircraft types > Show, the ring and trail switches under Setup,
 or turn tracking off. The Ring opacity slider under Setup > Display sets how see-through all rings are.
 
 ## Receivers

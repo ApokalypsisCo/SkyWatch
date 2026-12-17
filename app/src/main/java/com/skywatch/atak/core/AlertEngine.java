@@ -153,7 +153,7 @@ public final class AlertEngine {
                 boolean altOk = ring.maxAltFt <= 0 || Double.isNaN(a.altFt) || a.altFt <= ring.maxAltFt;
                 if (!rs.inside && dr <= ring.radiusM && altOk) {
                     rs.inside = true;
-                    if (!reported && (rs.exitTime == 0 || now - rs.exitTime >= REENTRY_MS)) {
+                    if (!reported && (rs.exitTime == 0 || now - rs.exitTime >= (ring.cooldownSec > 0 ? ring.cooldownSec * 1000L : REENTRY_MS))) {
                         out.add(event(Kind.RING, a, cat, "Entered " + ring.name + " ring" + reachNote, c, cfg, ring.pattern,
                                 60 - Math.min(i, 9), now));
                         reported = true;

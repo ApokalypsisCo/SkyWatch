@@ -40,7 +40,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /** Background threads that feed the store. */
 final class Sources {
-    static final String VERSION = "1.32";
+    static final String VERSION = "1.33";
 
     /** One stoppable worker thread. */
     abstract static class Worker implements Runnable {

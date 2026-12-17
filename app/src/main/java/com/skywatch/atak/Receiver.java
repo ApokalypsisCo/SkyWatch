@@ -661,7 +661,7 @@ final class Receiver {
         if (rows.isEmpty())
             throw new IOException("No aircraft with a position to export.");
         File f = new File(exportDir, "skywatch-aircraft-" + stamp() + (kml ? ".kml" : ".csv"));
-        write(f, kml ? Recording.kml(rows, "SkyWatch aircraft " + stamp()) : csv.toString());
+        write(f, kml ? Recording.kmlSnapshot(rows, "SkyWatch aircraft " + stamp()) : csv.toString());
         return f;
     }
 

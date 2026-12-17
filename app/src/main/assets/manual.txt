@@ -91,7 +91,7 @@ Only your own receivers count (USB dongle, rtl_tcp, network receivers, GDL90). O
 
 Recording and replay: Recording saves aircraft positions, about one every 3 seconds per aircraft, to a CSV file in the recordings folder, up to 25 MB per file. Each file can be replayed (positions play back on the map and through alerts and rings; live tracking pauses until the replay ends or you press Stop replay, and speed can be 1, 2, 4 or 8 times), converted to KML for Google Earth, sent through ATAK, or deleted. Replays are marked with the source "replay" and never feed the range plot.
 
-Export aircraft now saves the aircraft on the map right now as a CSV or KML file and offers ATAK's send dialog.
+Export aircraft now saves a snapshot of the aircraft on the map at this moment (one position each) as a CSV file or a KML file of labelled markers, and offers ATAK's send dialog. It has no paths; for paths, record and convert the recording to KML.
 
 # Trails and map display
 Setup > Display. Trails can show all aircraft, only watched, approaching or tapped ones, or be off. Tap an aircraft marker to give it a trail until you tap another marker or empty map. The Rings switch and the Ring opacity slider control the rings. Approach info shows time and distance on approach lines always, only when zoomed in, or not at all. Ground aircraft shows or hides aircraft on the ground. The altitude filter (Show from and Show up to) hides aircraft outside the altitudes you set; watched aircraft, emergencies and aircraft without a reported altitude always stay. Highlight ring size (small to extra large) sets the size of the rings drawn by Show on map. Show lost aircraft and Keep lost aircraft control the grey last-known-position symbols; Clear lost now removes them all.

@@ -127,4 +127,34 @@ public final class Recording {
         b.append("</Document></kml>\n");
         return b.toString();
     }
+
+    /** One labelled marker per aircraft for a snapshot of a single moment; there is no path to draw. */
+    public static String kmlSnapshot(List<Row> rows, String name) {
+        StringBuilder b = new StringBuilder();
+        b.append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<kml xmlns=\"http://www.opengis.net/kml/2.2\"><Document>\n");
+        b.append("<name>").append(xml(name)).append("</name>\n");
+        for (Row r : rows) {
+            String label = r.callsign.length() > 0 ? r.callsign : r.reg.length() > 0 ? r.reg : r.hex;
+            StringBuilder d = new StringBuilder(r.hex);
+            if (r.type.length() > 0)
+                d.append("  ").append(r.type);
+            if (r.reg.length() > 0 && !r.reg.equals(label))
+                d.append("  ").append(r.reg);
+            if (!Double.isNaN(r.altFt))
+                d.append("\nAltitude ").append(Math.round(r.altFt)).append(" ft");
+            if (!Double.isNaN(r.speedKt))
+                d.append("\nSpeed ").append(Math.round(r.speedKt)).append(" kt");
+            if (!Double.isNaN(r.track))
+                d.append("\nTrack ").append(Math.round(r.track)).append(" deg");
+            if (r.squawk.length() > 0)
+                d.append("\nSquawk ").append(xml(r.squawk));
+            double m = Double.isNaN(r.altFt) ? 0 : r.altFt * 0.3048;
+            b.append("<Placemark><name>").append(xml(label)).append("</name><description>")
+                    .append(xml(d.toString())).append("</description><Point><altitudeMode>absolute</altitudeMode><coordinates>")
+                    .append(String.format(Locale.US, "%.6f,%.6f,%.0f", r.lon, r.lat, m))
+                    .append("</coordinates></Point></Placemark>\n");
+        }
+        b.append("</Document></kml>\n");
+        return b.toString();
+    }
 }

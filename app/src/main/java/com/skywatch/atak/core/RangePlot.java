@@ -55,7 +55,7 @@ public final class RangePlot {
             return "all altitudes";
         if (bandOnly)
             return bandName(band);
-        return EDGES[band] == Integer.MAX_VALUE ? "any altitude"
+        return EDGES[band] == Integer.MAX_VALUE ? "all altitudes"
                 : "up to " + String.format(java.util.Locale.US, "%,d", EDGES[band]) + " ft";
     }
 
@@ -80,7 +80,7 @@ public final class RangePlot {
         for (int s = 0; s < SECTORS; s++) {
             for (int b = 0; b <= BANDS; b++) {
                 boolean in;
-                if (upToBand < 0)
+                if (upToBand < 0 || (!bandOnly && upToBand >= BANDS - 1))
                     in = true;
                 else if (bandOnly)
                     in = b == upToBand;

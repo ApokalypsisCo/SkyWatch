@@ -1705,7 +1705,7 @@ public final class Panel extends DropDownReceiver implements DropDown.OnStateLis
                 + "Military and police flights normally have none. Airline approach alerts also need Approach "
                 + "switched on for Airline / cargo under Setup > Aircraft types.");
 
-        ui.heading(content, "Receiver").setTag("section");
+        ui.heading(content, "Local source (dongle or receiver)").setTag("section");
         ui.buttons(content, local("None", "OFF", 0), local("USB dongle", "USB", 0),
                 local("RTL-SDR (driver app)", "RTLTCP", 1234));
         ui.buttons(content, local("GDL90", "GDL90", 4000), local("Beast", "BEAST", 30005), local("AVR", "AVR", 30002),
@@ -1779,31 +1779,6 @@ public final class Panel extends DropDownReceiver implements DropDown.OnStateLis
             }));
             ui.note(content, "Port " + c.port + ("GDL90".equals(c.local) ? " (UDP; the host is not used)" : ""));
         }
-
-        ui.heading(content, "Keeping reception running").setTag("section");
-        ui.text(content, engine.keepAlive.report(), 12, Ui.DIM, false);
-        ui.buttons(content, option("Keep CPU awake " + (c.keepAwake ? "ON" : "OFF"), c.keepAwake, new Runnable() {
-            @Override
-            public void run() {
-                c.keepAwake = !c.keepAwake;
-                engine.applyLocks();
-                saved();
-            }
-        }), option("ATAK battery setting", false, new Runnable() {
-            @Override
-            public void run() {
-                toast(engine.keepAlive.requestExemption());
-            }
-        }), option("Optimised apps list", false, new Runnable() {
-            @Override
-            public void run() {
-                toast(engine.keepAlive.openBatterySettings());
-            }
-        }));
-        ui.note(content, "If ATAK still stops: on Samsung, Xiaomi, Huawei, OnePlus and similar phones also set ATAK's "
-                + "battery use to Unrestricted, turn off \"put unused apps to sleep\" and allow auto-start, and pin ATAK in the "
-                + "recent-apps list. Heat is a common cause in a vehicle; keep the phone out of direct sun, "
-                + "charging on a good cable. The notes above show how Android last ended ATAK.");
 
         ui.heading(content, "Display").setTag("section");
         ui.buttons(content, units("Nautical miles", "NM"), units("Miles", "MI"), units("Km", "KM"));
@@ -1922,6 +1897,9 @@ public final class Panel extends DropDownReceiver implements DropDown.OnStateLis
             }
         }));
 
+        ui.heading(content, "Aircraft types (symbols and alerts)").setTag("section");
+        drawTypes();
+
         ui.heading(content, "Offline aircraft database").setTag("section");
         ui.note(content, engine.dbStatus);
         ui.buttons(content, option("Download update", false, new Runnable() {
@@ -1944,6 +1922,31 @@ public final class Panel extends DropDownReceiver implements DropDown.OnStateLis
         ui.note(content, "Data: tar1090-db (Mictronics database), plane-alert-db by SDR-Enthusiasts (ODbL), "
                 + "live data from adsb.fi (personal, non-commercial use) and adsb.lol (ODbL). "
                 + "Not for navigation or flight safety.");
+
+        ui.heading(content, "Keeping reception running").setTag("section");
+        ui.text(content, engine.keepAlive.report(), 12, Ui.DIM, false);
+        ui.buttons(content, option("Keep CPU awake " + (c.keepAwake ? "ON" : "OFF"), c.keepAwake, new Runnable() {
+            @Override
+            public void run() {
+                c.keepAwake = !c.keepAwake;
+                engine.applyLocks();
+                saved();
+            }
+        }), option("ATAK battery setting", false, new Runnable() {
+            @Override
+            public void run() {
+                toast(engine.keepAlive.requestExemption());
+            }
+        }), option("Optimised apps list", false, new Runnable() {
+            @Override
+            public void run() {
+                toast(engine.keepAlive.openBatterySettings());
+            }
+        }));
+        ui.note(content, "If ATAK still stops: on Samsung, Xiaomi, Huawei, OnePlus and similar phones also set ATAK's "
+                + "battery use to Unrestricted, turn off \"put unused apps to sleep\" and allow auto-start, and pin ATAK in the "
+                + "recent-apps list. Heat is a common cause in a vehicle; keep the phone out of direct sun, "
+                + "charging on a good cable. The notes above show how Android last ended ATAK.");
 
         ui.heading(content, "About and updates").setTag("section");
         ui.note(content, "SkyWatch " + Sources.VERSION + ". " + Engine.PROJECT_URL);
@@ -1973,8 +1976,6 @@ public final class Panel extends DropDownReceiver implements DropDown.OnStateLis
             }
         }));
         ui.note(content, "The check only tells you; install new versions through your usual TAK.gov route.");
-        ui.heading(content, "Aircraft types (symbols and alerts)").setTag("section");
-        drawTypes();
         collapseSections();
     }
 
@@ -2059,12 +2060,12 @@ public final class Panel extends DropDownReceiver implements DropDown.OnStateLis
         final int bands = RangePlotBands.COUNT;
         final TextView altLabel = ui.text(content, "Altitude: " + altName(c), 13, Color.WHITE, false);
         android.widget.SeekBar bar = new android.widget.SeekBar(ui.c);
-        bar.setMax(bands);
-        bar.setProgress(c.plotBand < 0 ? bands : c.plotBand);
+        bar.setMax(bands - 1);
+        bar.setProgress(c.plotBand < 0 ? bands - 1 : c.plotBand);
         bar.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
             @Override
             public void onProgressChanged(android.widget.SeekBar b, int p, boolean user) {
-                altLabel.setText("Altitude: " + com.skywatch.atak.core.RangePlot.label(p >= bands ? -1 : p, c.plotBandOnly));
+                altLabel.setText("Altitude: " + com.skywatch.atak.core.RangePlot.label(p, c.plotBandOnly));
             }
 
             @Override
@@ -2073,7 +2074,7 @@ public final class Panel extends DropDownReceiver implements DropDown.OnStateLis
 
             @Override
             public void onStopTrackingTouch(android.widget.SeekBar b) {
-                c.plotBand = b.getProgress() >= bands ? -1 : b.getProgress();
+                c.plotBand = b.getProgress();
                 plotChanged();
             }
         });

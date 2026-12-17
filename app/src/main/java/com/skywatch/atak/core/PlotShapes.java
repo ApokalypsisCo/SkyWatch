@@ -67,7 +67,7 @@ public final class PlotShapes {
         if (expected != null) {
             double[] cap = new double[n];
             for (int s = 0; s < n; s++)
-                cap[s] = Math.min(expected[s], ref);
+                cap[s] = expected[s];
             out.add(star(lat, lon, cap, Kind.LIMIT));
         }
         for (Kind k : new Kind[] { Kind.NODATA, Kind.SUSPECT }) {

@@ -8,7 +8,7 @@
 
 buildscript {
 
-    ext.PLUGIN_VERSION = "1.34"
+    ext.PLUGIN_VERSION = "1.39"
     ext.ATAK_VERSION = "5.7.0"
 
     def takdevVersion = '3.+'
@@ -215,7 +215,15 @@ android {
             // It is strongly encouraged that plugin developers do not modify the archiveBaseName, version code logic and version 
             // name logic to provide for consistency within the community.   
             setProperty("archivesBaseName", "ATAK-Plugin-" + rootProject.name + "-" + PLUGIN_VERSION + "-" + getVersionName() + "-" + ATAK_VERSION)
-            defaultConfig.versionCode = getVersionCode()
+            // The SDK's git-derived version code becomes 1 in a tak.gov pipeline build, so every release looked
+            // the same to Android and to the TAKwerx Market. Derive it from the plugin and ATAK versions instead:
+            // (major*10000 + minor*100 + patch) * 100 + ATAK minor, e.g. 1.35 for ATAK 5.7.0 -> 1350007.
+            // It rises with every plugin version and is different for each ATAK version.
+            def pvParts = PLUGIN_VERSION.tokenize('.')
+            def avParts = ATAK_VERSION.tokenize('.')
+            def pvNum = pvParts[0].toInteger() * 10000 + (pvParts.size() > 1 ? pvParts[1].toInteger() : 0) * 100 +
+                    (pvParts.size() > 2 ? pvParts[2].toInteger() : 0)
+            defaultConfig.versionCode = pvNum * 100 + (avParts.size() > 1 ? avParts[1].toInteger() : 0)
             defaultConfig.versionName = PLUGIN_VERSION + " (" + getVersionName() + ") - [" + ATAK_VERSION + "]"
         }
 

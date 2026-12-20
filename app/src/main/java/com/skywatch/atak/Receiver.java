@@ -144,6 +144,16 @@ final class Receiver {
             throw new IOException("cannot replace " + f);
     }
 
+    /** Reads the notes file again, after a restore from backup. */
+    void reloadNotes() {
+        try {
+            if (notesFile.exists())
+                notes.fromJson(read(notesFile));
+        } catch (IOException e) {
+            Log.w(TAG, "could not read restored notes: " + e);
+        }
+    }
+
     private static String stamp() {
         return new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(new Date());
     }
@@ -680,9 +690,11 @@ final class Receiver {
         return f;
     }
 
-    /** Watchlist files waiting to be imported (put in the import folder, or received through ATAK). */
+    /** Watchlist files and share packages waiting to be imported (put in the import folder, or received through ATAK). */
     List<File> importCandidates() {
         List<File> out = new ArrayList<File>();
+        // Packages count only when they are in the import folder, i.e. received or put there on purpose.
+        // Whatever this phone just made in the export folder is not "waiting", even if the send was cancelled.
         for (File d : new File[] { importDir, exportDir }) {
             File[] f = d.listFiles();
             if (f == null)
@@ -690,6 +702,9 @@ final class Receiver {
             Arrays.sort(f);
             for (File x : f)
                 if (x.getName().endsWith(".json") && x.length() < 1000000)
+                    out.add(x);
+                else if (d == importDir && (x.getName().endsWith(".zip") || x.getName().endsWith(".swpack"))
+                        && com.skywatch.atak.core.SharePack.inspect(x) != null)
                     out.add(x);
         }
         return out;

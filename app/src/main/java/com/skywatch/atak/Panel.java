@@ -154,6 +154,11 @@ public final class Panel extends DropDownReceiver implements DropDown.OnStateLis
     }
 
     @Override
+    public void onPackage(final java.io.File f) {
+        importFile(f);
+    }
+
+    @Override
     public void onTick() {
         if (!open)
             return;
@@ -409,6 +414,8 @@ public final class Panel extends DropDownReceiver implements DropDown.OnStateLis
 
     // ------------------------------------------------------------ aircraft
 
+    private static final String[] SORT_NAMES = { "Nearest", "Highest altitude", "Lowest altitude", "Fastest" };
+
     private void drawAircraft() {
         liveStatus = ui.text(content, statusText(), 12, Ui.DIM, false);
         if (engine.config.running && !engine.config.online && "OFF".equals(engine.config.local))
@@ -421,6 +428,18 @@ public final class Panel extends DropDownReceiver implements DropDown.OnStateLis
         List<Engine.View> list = engine.views;
         int lostN = engine.lostCount();
         ui.heading(content, (list.size() - lostN) + " aircraft" + (lostN > 0 ? ", " + lostN + " lost" : ""));
+        ui.buttons(content, ui.pill("Sort: " + SORT_NAMES[engine.config.sortBy], false, new View.OnClickListener() {
+            @Override
+            public void onClick(View x) {
+                ui.choose("Sort the list by", SORT_NAMES, new Ui.Index() {
+                    @Override
+                    public void accept(int i) {
+                        engine.config.sortBy = i;
+                        saved();
+                    }
+                });
+            }
+        }));
         int shown = 0;
         for (final Engine.View v : list) {
             if (shown++ >= 80) {
@@ -500,7 +519,7 @@ public final class Panel extends DropDownReceiver implements DropDown.OnStateLis
         }
         final Aircraft a = v.a;
         ui.text(content, a.label(), 20, v.lost ? LOST_GREY : Color.WHITE, true);
-        engine.photos.addTo(ui, content, a.typeCode);
+        engine.photos.addTo(ui, content, a.typeCode, a.reg, a.hex());
         if (v.lost)
             ui.buttons(content, ui.pill("Remove from map", false, new View.OnClickListener() {
                 @Override
@@ -555,6 +574,35 @@ public final class Panel extends DropDownReceiver implements DropDown.OnStateLis
                         editNote(noteHex);
                     }
                 }));
+        final String photoKey = TypePhotos.aircraftKey(a.reg, a.hex());
+        final String photoName = a.reg.length() > 0 ? a.reg : a.hex();
+        final boolean mine = engine.photos.hasAircraft(a.reg, a.hex());
+        ui.buttons(content, ui.pill(mine ? "Change my photo" : "Add photo of this aircraft", false,
+                new View.OnClickListener() {
+                    @Override
+                    public void onClick(View x) {
+                        pickPhoto(true, photoKey, photoName);
+                    }
+                }));
+        if (mine)
+            ui.buttons(content, ui.pill("Remove my photo", false, new View.OnClickListener() {
+                @Override
+                public void onClick(View x) {
+                    engine.photos.remove(true, photoKey);
+                    engine.photos.remove(true, TypePhotos.aircraftKey("", a.hex()));
+                    toast("Photo removed");
+                    draw();
+                }
+            }));
+        final String typeKey = a.typeCode.trim().toUpperCase(Locale.US);
+        if (typeKey.matches("[A-Z0-9]{2,4}"))
+            ui.buttons(content, ui.pill(engine.photos.has(false, typeKey) ? "Change type photo (" + typeKey + ")"
+                    : "Add type photo (" + typeKey + ")", false, new View.OnClickListener() {
+                        @Override
+                        public void onClick(View x) {
+                            pickPhoto(false, typeKey, typeKey);
+                        }
+                    }));
         final boolean following = engine.isFollowing(a.icao);
         ui.buttons(content, ui.pill(following ? "Stop following" : "Follow beyond range", following,
                 new View.OnClickListener() {
@@ -699,10 +747,7 @@ public final class Panel extends DropDownReceiver implements DropDown.OnStateLis
             LinearLayout card = ui.card(content, color, new View.OnClickListener() {
                 @Override
                 public void onClick(View x) {
-                    tab = 0;
-                    detail = e.icao;
-                    engine.select(detail);
-                    draw();
+                    openAlert(e.icao, e.time, e.title, e.text);
                 }
             });
             ui.text(card, f.format(new Date(e.time)) + "  " + e.title, 13, Color.WHITE, true);
@@ -810,14 +855,44 @@ public final class Panel extends DropDownReceiver implements DropDown.OnStateLis
     }
 
     private void showHistory() {
-        java.util.List<com.skywatch.atak.core.History.Entry> l = engine.receiver.history(200);
-        StringBuilder b = new StringBuilder();
-        for (com.skywatch.atak.core.History.Entry e : l)
-            b.append(com.skywatch.atak.core.History.when(e.time)).append("  ").append(e.title).append('\n')
-                    .append("   ").append(e.text).append("\n\n");
-        if (l.isEmpty())
-            b.append("No saved alerts yet.");
-        showText("Saved alerts (newest 200)", b.toString());
+        final java.util.List<com.skywatch.atak.core.History.Entry> l = engine.receiver.history(200);
+        if (l.isEmpty()) {
+            showText("Saved alerts", "No saved alerts yet.");
+            return;
+        }
+        String[] items = new String[l.size()];
+        for (int i = 0; i < items.length; i++)
+            items[i] = com.skywatch.atak.core.History.when(l.get(i).time) + "  " + l.get(i).title + "\n"
+                    + l.get(i).text;
+        ui.choose("Saved alerts (newest 200). Tap one to open its aircraft", items, new Ui.Index() {
+            @Override
+            public void accept(int i) {
+                openAlertAircraft(l.get(i));
+            }
+        });
+    }
+
+    /** From an alert in the history list. */
+    private void openAlertAircraft(com.skywatch.atak.core.History.Entry en) {
+        int icao;
+        try {
+            icao = Integer.parseInt(en.hex.replace("~", "").trim(), 16);
+        } catch (NumberFormatException e) {
+            toast("That alert has no aircraft address");
+            return;
+        }
+        openAlert(icao, en.time, en.title, en.text);
+    }
+
+    /** From an alert: the aircraft's screen if it is being received, else what the offline database knows. */
+    private void openAlert(int icao, long time, String title, String text) {
+        for (Engine.View v : engine.views)
+            if (v.a.icao == icao) {
+                openAircraft(icao);
+                return;
+            }
+        databaseRecord(new Config.Watch(Config.WatchKind.HEX, new Aircraft(icao).hex()),
+                "Alert " + com.skywatch.atak.core.History.when(time) + ": " + title + "\n" + text);
     }
 
     private void showText(String title, String text) {
@@ -870,20 +945,24 @@ public final class Panel extends DropDownReceiver implements DropDown.OnStateLis
 
     private void drawWatch() {
         ui.note(content, "Watched aircraft are always shown, listed first and included in every ring.");
-        ui.buttons(content, ui.pill("Share list", false, new View.OnClickListener() {
+        int waiting = 0;
+        for (java.io.File w : engine.receiver.importCandidates())
+            if (!w.getName().endsWith(".json"))
+                waiting++;
+        if (waiting > 0)
+            ui.buttons(content, ui.pill(waiting + (waiting == 1 ? " package" : " packages") + " waiting. Tap to import",
+                    true, new View.OnClickListener() {
+                        @Override
+                        public void onClick(View x) {
+                            importList();
+                        }
+                    }));
+        ui.buttons(content, ui.pill("Share...", false, new View.OnClickListener() {
             @Override
             public void onClick(View x) {
-                if (engine.config.watches.isEmpty()) {
-                    toast("The watchlist is empty");
-                    return;
-                }
-                try {
-                    offerFile("Watchlist exported", engine.receiver.exportWatchlist());
-                } catch (java.io.IOException e) {
-                    toast("Export failed: " + e.getMessage());
-                }
+                shareDialog();
             }
-        }), ui.pill("Import list", false, new View.OnClickListener() {
+        }), ui.pill("Import...", false, new View.OnClickListener() {
             @Override
             public void onClick(View x) {
                 importList();
@@ -943,6 +1022,17 @@ public final class Panel extends DropDownReceiver implements DropDown.OnStateLis
             ui.text(card, w.value, 15, Color.WHITE, true);
             ui.note(card, w.kind.title + " - " + affName(w.affiliation) + (w.detectAlert ? " - alert when detected" : "")
                     + (w.enabled ? "" : " - OFF"));
+            ui.buttons(card, ui.pill("Details", false, new View.OnClickListener() {
+                @Override
+                public void onClick(View x) {
+                    watchDetails(w);
+                }
+            }), ui.pill("Edit", false, new View.OnClickListener() {
+                @Override
+                public void onClick(View x) {
+                    editWatch(w);
+                }
+            }));
         }
         ui.heading(content, "Aircraft notes (" + engine.receiver.notes.size() + ")").setTag("section");
         ui.note(content, "Add a note from an aircraft's detail screen. Tap one here to edit or remove it.");
@@ -969,37 +1059,197 @@ public final class Panel extends DropDownReceiver implements DropDown.OnStateLis
         });
     }
 
-    private void importList() {
-        final java.util.List<java.io.File> files = engine.receiver.importCandidates();
-        if (files.isEmpty()) {
-            new AlertDialog.Builder(ui.c).setTitle("Import watchlist")
-                    .setMessage("No watchlist files found. Put a file made by Share list in\n"
-                            + engine.receiver.importFolder() + "\n(files received through ATAK usually appear in "
-                            + "ATAK's import list instead).").setPositiveButton("OK", null).show();
+    /** Sends or saves a package holding the watch list and/or the user's own pictures. */
+    private void shareDialog() {
+        LinearLayout l = ui.column();
+        ui.note(l, "Makes one file with only what you tick: no settings, zones or centre point. Send it to "
+                + "teammates on your TAK server, or save it as a file to carry to a device that is not connected.");
+        final int pics = engine.ownPhotoCount();
+        final CheckBox watch = check(l, "Watch list (" + engine.config.watches.size() + " entries)",
+                !engine.config.watches.isEmpty());
+        final CheckBox photos = check(l, "My photos (" + pics + ")", pics > 0);
+        watch.setEnabled(!engine.config.watches.isEmpty());
+        photos.setEnabled(pics > 0);
+        new AlertDialog.Builder(ui.c).setTitle("Share").setView(l)
+                .setPositiveButton("Send to teammates", new android.content.DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(android.content.DialogInterface d, int w) {
+                        makeShare(watch.isChecked(), photos.isChecked(), true);
+                    }
+                }).setNeutralButton("Save as file", new android.content.DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(android.content.DialogInterface d, int w) {
+                        makeShare(watch.isChecked(), photos.isChecked(), false);
+                    }
+                }).setNegativeButton("Cancel", null).show();
+    }
+
+    private void makeShare(final boolean watch, final boolean photos, final boolean send) {
+        if (!watch && !photos) {
+            toast("Tick the watch list, photos or both");
             return;
         }
-        String[] names = new String[files.size()];
-        for (int i = 0; i < names.length; i++)
-            names[i] = files.get(i).getName();
-        ui.choose("Import which file?", names, new Ui.Index() {
+        toast("Preparing...");
+        new Thread(new Runnable() {
             @Override
-            public void accept(int i) {
-                final java.io.File f = files.get(i);
-                new AlertDialog.Builder(ui.c).setTitle("Import " + f.getName())
-                        .setMessage("Add the entries to your watchlist, or replace the whole list?")
-                        .setPositiveButton("Add", new android.content.DialogInterface.OnClickListener() {
-                            @Override
-                            public void onClick(android.content.DialogInterface d, int w) {
-                                finishImport(f, false);
-                            }
-                        }).setNeutralButton("Replace", new android.content.DialogInterface.OnClickListener() {
-                            @Override
-                            public void onClick(android.content.DialogInterface d, int w) {
-                                finishImport(f, true);
-                            }
-                        }).setNegativeButton("Cancel", null).show();
+            public void run() {
+                java.io.File made = null;
+                String error = null;
+                try {
+                    made = engine.createShare(watch, photos);
+                } catch (java.io.IOException e) {
+                    error = Sources.brief(e);
+                }
+                final java.io.File f = made;
+                final String failure = error;
+                getMapView().post(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (f == null) {
+                            toast("Could not make the package: " + failure);
+                            return;
+                        }
+                        if (!send) {
+                            offerFile("Package saved", f);
+                            return;
+                        }
+                        String err = engine.receiver.send(f);
+                        if (err != null)
+                            toast(err);
+                    }
+                });
             }
-        });
+        }, "SkyWatch-share").start();
+    }
+
+    private void importList() {
+        final java.util.List<java.io.File> files = engine.receiver.importCandidates();
+        String[] names = new String[files.size() + 1];
+        for (int i = 0; i < files.size(); i++)
+            names[i] = files.get(i).getName();
+        names[files.size()] = "Browse for a file...";
+        ui.choose(files.isEmpty() ? "Import (nothing waiting in " + engine.receiver.importFolder() + ")"
+                : "Import which file?", names, new Ui.Index() {
+                    @Override
+                    public void accept(int i) {
+                        if (i < files.size())
+                            importFile(files.get(i));
+                        else
+                            browseImport();
+                    }
+                });
+    }
+
+    private void browseImport() {
+        fileDialog("Choose a SkyWatch package or watch list", new com.atakmap.android.gui.ImportFileBrowserDialog.DialogDismissed() {
+            @Override
+            public void onFileSelected(java.io.File f) {
+                if (f != null)
+                    importFile(f);
+            }
+
+            @Override
+            public void onDialogClosed() {
+            }
+        }, "zip", "swpack", "json");
+    }
+
+    /** A share package or a plain watch list file, asking how to bring it in. */
+    private AlertDialog importDialog;
+
+    private void importFile(final java.io.File f) {
+        if (f.getName().toLowerCase(Locale.US).endsWith(".zip") || f.getName().toLowerCase(Locale.US).endsWith(".swpack")) {
+            final com.skywatch.atak.core.SharePack.Info info = com.skywatch.atak.core.SharePack.inspect(f);
+            if (info == null) {
+                toast("That is not a SkyWatch package");
+                return;
+            }
+            final java.util.List<Config.Watch> list = info.watchJson == null ? null
+                    : com.skywatch.atak.core.WatchShare.parse(info.watchJson);
+            String what = (list != null ? list.size() + " watch list entries" : "")
+                    + (list != null && info.photos > 0 ? " and " : "")
+                    + (info.photos > 0 ? info.photos + " photos" : "");
+            if (what.length() == 0) {
+                toast("That package is empty");
+                return;
+            }
+            if (importDialog != null && importDialog.isShowing())
+                return;      // already asking about a package
+            AlertDialog.Builder b = new AlertDialog.Builder(ui.c).setTitle("Import " + f.getName())
+                    .setMessage("This package holds " + what + ".\n\nPhotos are added to yours (a photo with the "
+                            + "same name is replaced)." + (list != null
+                                    ? " Add the watch list entries to yours, or replace your whole list?" : ""))
+                    .setNegativeButton("Cancel", null);
+            if (list != null)
+                b.setPositiveButton("Add", new android.content.DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(android.content.DialogInterface d, int w) {
+                        finishPackage(f, list, false);
+                    }
+                }).setNeutralButton("Replace list", new android.content.DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(android.content.DialogInterface d, int w) {
+                        finishPackage(f, list, true);
+                    }
+                });
+            else
+                b.setPositiveButton("Import", new android.content.DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(android.content.DialogInterface d, int w) {
+                        finishPackage(f, null, false);
+                    }
+                });
+            importDialog = b.show();
+            return;
+        }
+        new AlertDialog.Builder(ui.c).setTitle("Import " + f.getName())
+                .setMessage("Add the entries to your watchlist, or replace the whole list?")
+                .setPositiveButton("Add", new android.content.DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(android.content.DialogInterface d, int w) {
+                        finishImport(f, false);
+                    }
+                }).setNeutralButton("Replace", new android.content.DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(android.content.DialogInterface d, int w) {
+                        finishImport(f, true);
+                    }
+                }).setNegativeButton("Cancel", null).show();
+    }
+
+    private void finishPackage(final java.io.File f, final java.util.List<Config.Watch> list, final boolean replace) {
+        toast("Importing...");
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                final int photos = engine.importSharePhotos(f);
+                getMapView().post(new Runnable() {
+                    @Override
+                    public void run() {
+                        String said = "";
+                        if (list != null) {
+                            if (replace) {
+                                engine.config.watches.clear();
+                                engine.config.watches.addAll(list);
+                                said = "Replaced the watch list with " + list.size() + " entries";
+                            } else
+                                said = "Added " + com.skywatch.atak.core.WatchShare.merge(engine.config.watches, list)
+                                        + " watch list entries";
+                        }
+                        if (photos < 0)
+                            said += (said.length() > 0 ? ". " : "") + "The photos could not be imported";
+                        else if (photos > 0)
+                            said += (said.length() > 0 ? ", " : "Imported ") + photos + " photos";
+                        toast(said);
+                        new AlertDialog.Builder(ui.c).setTitle("Import finished").setMessage(said.length() == 0
+                                ? "Nothing was imported." : said + ".").setPositiveButton("OK", null).show();
+                        if (photos >= 0 && f.getParent() != null && f.getParent().equals(engine.receiver.importFolder()))
+                            f.delete();
+                        saved();
+                    }
+                });
+            }
+        }, "SkyWatch-import").start();
     }
 
     private void finishImport(java.io.File f, boolean replace) {
@@ -1532,23 +1782,278 @@ public final class Panel extends DropDownReceiver implements DropDown.OnStateLis
         ui.choose("Types", names, new Ui.Index() {
             @Override
             public void accept(int i) {
-                final TypeTable.Info t = found.get(i);
-                LinearLayout body = ui.column();
-                body.setPadding(ui.dp(16), ui.dp(8), ui.dp(16), ui.dp(8));
-                body.setBackgroundColor(Ui.BG);
-                engine.photos.addTo(ui, body, t.code);
-                ui.text(body, t.summary() + "\n\nApproximate figures.", 14, Color.WHITE, false);
-                android.widget.ScrollView page = new android.widget.ScrollView(ui.c);
-                page.addView(body);
-                new AlertDialog.Builder(ui.c).setTitle(t.code).setView(page)
-                        .setPositiveButton("Watch this type", new android.content.DialogInterface.OnClickListener() {
-                            @Override
-                            public void onClick(android.content.DialogInterface d, int w) {
-                                addWatch(new Config.Watch(Config.WatchKind.TYPE, t.code));
-                            }
-                        }).setNegativeButton("Close", null).show();
+                showType(found.get(i).code, found.get(i));
             }
         });
+    }
+
+    /** The type reference page, or a bare page for a type that has no reference entry. */
+    private void showType(final String code, final TypeTable.Info t) {
+        LinearLayout body = ui.column();
+        body.setPadding(ui.dp(16), ui.dp(8), ui.dp(16), ui.dp(8));
+        body.setBackgroundColor(Ui.BG);
+        engine.photos.addTo(ui, body, code);
+        ui.text(body, t != null ? t.summary() + "\n\nApproximate figures."
+                : "There is no reference entry for " + code + ", but you can add a picture of this type.", 14,
+                Color.WHITE, false);
+        android.widget.ScrollView page = new android.widget.ScrollView(ui.c);
+        page.addView(body);
+        final boolean mine = engine.photos.has(false, code);
+        AlertDialog.Builder b = new AlertDialog.Builder(ui.c).setTitle(code).setView(page)
+                .setPositiveButton("Watch this type", new android.content.DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(android.content.DialogInterface d, int w) {
+                        addWatch(new Config.Watch(Config.WatchKind.TYPE, code));
+                    }
+                }).setNeutralButton(mine ? "Change photo" : "Add photo",
+                        new android.content.DialogInterface.OnClickListener() {
+                            @Override
+                            public void onClick(android.content.DialogInterface d, int w) {
+                                pickPhoto(false, code, code);
+                            }
+                        }).setNegativeButton("Close", null);
+        b.show();
+    }
+
+    // ------------------------------------------------------------ watch details and photos
+
+    /** Opens the aircraft, type or database record behind a watch entry. */
+    private void watchDetails(final Config.Watch w) {
+        final Config.Watch probe = new Config.Watch(w.kind, w.value);     // matches even if the entry is switched off
+        final List<Engine.View> live = new ArrayList<Engine.View>();
+        for (Engine.View v : engine.views)
+            if (probe.matches(v.a))
+                live.add(v);
+        if (w.kind == Config.WatchKind.TYPE && live.isEmpty()) {
+            showType(w.value, engine.types.all().get(w.value));
+            return;
+        }
+        if (live.size() == 1) {
+            openAircraft(live.get(0).a.icao);
+            return;
+        }
+        if (live.size() > 1) {
+            String[] names = new String[live.size()];
+            for (int i = 0; i < names.length; i++)
+                names[i] = live.get(i).a.label() + (live.get(i).a.typeCode.length() > 0 ? "  " + live.get(i).a.typeCode : "");
+            ui.choose(live.size() + " matching aircraft", names, new Ui.Index() {
+                @Override
+                public void accept(int i) {
+                    openAircraft(live.get(i).a.icao);
+                }
+            });
+            return;
+        }
+        if (w.kind == Config.WatchKind.HEX || w.kind == Config.WatchKind.TAIL) {
+            databaseRecord(w, null);
+            return;
+        }
+        toast("No matching aircraft is being received right now");
+    }
+
+    private void openAircraft(int icao) {
+        tab = 0;
+        detail = icao;
+        manualSection = -1;
+        engine.select(icao);
+        draw();
+        scroll.scrollTo(0, 0);
+    }
+
+    /** An aircraft that is not being received: show what the offline database knows, or say it knows nothing. */
+    private void databaseRecord(final Config.Watch w, final String intro) {
+        final AircraftDb db = engine.database();
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                AircraftDb.Record found = null;
+                int icao = -1;
+                try {
+                    if (w.kind == Config.WatchKind.HEX) {
+                        icao = Integer.parseInt(w.value.replace("~", ""), 16);
+                        if (db != null)
+                            found = db.lookup(icao);
+                    } else if (db != null)
+                        for (AircraftDb.Record r : db.search(w.value, 10))
+                            if (r.reg.replace("-", "").equalsIgnoreCase(w.value.replace("-", ""))) {
+                                found = r;
+                                break;
+                            }
+                } catch (Exception e) {
+                    found = null;
+                }
+                final AircraftDb.Record rec = found;
+                final int id = icao;
+                getMapView().post(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (rec != null)
+                            showRecord(rec, intro, null);
+                        else if (id >= 0)
+                            showRecord(blankRecord(id), intro, db == null
+                                    ? "There is no offline aircraft database on this phone yet (Setup > Offline aircraft database)."
+                                    : "This aircraft is not in the offline database.");
+                        else
+                            toast(db == null ? "Not being received now, and there is no offline database"
+                                    : "Not being received now, and not in the offline database");
+                    }
+                });
+            }
+        }, "SkyWatch-record").start();
+    }
+
+    private static AircraftDb.Record blankRecord(int icao) {
+        AircraftDb.Record r = new AircraftDb.Record();
+        r.icao = icao;
+        r.reg = "";
+        r.type = "";
+        r.desc = "";
+        r.operator = "";
+        return r;
+    }
+
+    private void showRecord(final AircraftDb.Record r, String intro, String unknown) {
+        Aircraft a = new Aircraft(r.icao);
+        final String name = r.reg.length() > 0 ? r.reg : a.hex();
+        LinearLayout body = ui.column();
+        body.setPadding(ui.dp(16), ui.dp(8), ui.dp(16), ui.dp(8));
+        body.setBackgroundColor(Ui.BG);
+        engine.photos.addTo(ui, body, r.type, r.reg, a.hex());
+        StringBuilder t = new StringBuilder();
+        if (intro != null && intro.length() > 0)
+            t.append(intro).append("\n\n");
+        t.append(unknown != null ? "Not being received right now. " + unknown
+                : "Not being received right now. From the offline database:").append("\n\n");
+        t.append("Hex address: ").append(a.hex());
+        if (r.reg.length() > 0)
+            t.append("\nRegistration: ").append(r.reg);
+        if (r.type.length() > 0)
+            t.append("\nType: ").append(r.type);
+        if (r.desc.length() > 0)
+            t.append("\nDescription: ").append(r.desc);
+        if (r.operator.length() > 0)
+            t.append("\nOperator: ").append(r.operator);
+        ui.text(body, t.toString(), 14, Color.WHITE, false);
+        android.widget.ScrollView page = new android.widget.ScrollView(ui.c);
+        page.addView(body);
+        final String key = TypePhotos.aircraftKey(r.reg, a.hex());
+        new AlertDialog.Builder(ui.c).setTitle(name).setView(page)
+                .setPositiveButton(engine.photos.hasAircraft(r.reg, a.hex()) ? "Change photo" : "Add photo",
+                        new android.content.DialogInterface.OnClickListener() {
+                            @Override
+                            public void onClick(android.content.DialogInterface d, int w) {
+                                pickPhoto(true, key, name);
+                            }
+                        }).setNegativeButton("Close", null).show();
+    }
+
+    /**
+     * ATAK's file browser. It is asked to use Android's own file provider when this ATAK has that option, which
+     * lists recent downloads that a plain folder listing misses on newer Android versions. Looked up at run
+     * time so an ATAK without the option still works.
+     */
+    private void fileDialog(String title, com.atakmap.android.gui.ImportFileBrowserDialog.DialogDismissed done,
+            String... extensions) {
+        com.atakmap.android.gui.ImportFileBrowserDialog d = new com.atakmap.android.gui.ImportFileBrowserDialog(ui.c)
+                .setTitle(title).setExtensionTypes(extensions).setOnDismissListener(done);
+        try {
+            d.getClass().getMethod("setUseProvider", boolean.class).invoke(d, Boolean.TRUE);
+        } catch (Throwable t) {
+            // not available in this ATAK: the ordinary folder browser is used
+        }
+        d.show();
+    }
+
+    private void chooseBackup() {
+        fileDialog("Choose a SkyWatch backup", new com.atakmap.android.gui.ImportFileBrowserDialog.DialogDismissed() {
+            @Override
+            public void onFileSelected(final java.io.File f) {
+                if (f == null)
+                    return;
+                String bad = com.skywatch.atak.core.Backup.check(f);
+                if (bad != null) {
+                    toast(bad);
+                    return;
+                }
+                ui.confirm("Restore this backup?", "This replaces your current settings, zones, watch list "
+                        + "and notes with the ones in the backup. Pictures in the backup are added, and "
+                        + "replace pictures with the same name. Your database and recordings are not touched.",
+                        "Restore", new Runnable() {
+                            @Override
+                            public void run() {
+                                restoreBackup(f);
+                            }
+                        });
+            }
+
+            @Override
+            public void onDialogClosed() {
+            }
+        }, "zip");
+    }
+
+    private void restoreBackup(final java.io.File f) {
+        toast("Restoring...");
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                final String problem = engine.restoreBackupFiles(f);
+                getMapView().post(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (problem != null) {
+                            toast(problem);
+                            return;
+                        }
+                        engine.applyRestored();
+                        toast("Backup restored");
+                        draw();
+                    }
+                });
+            }
+        }, "SkyWatch-restore").start();
+    }
+
+    /** Lets the user choose a picture on the phone with ATAK's file browser and files it under a key. */
+    private void pickPhoto(final boolean aircraft, final String key, final String name) {
+        if (key == null) {
+            toast("This aircraft has no registration or address to file a picture under");
+            return;
+        }
+        fileDialog("Choose a picture for " + name, new com.atakmap.android.gui.ImportFileBrowserDialog.DialogDismissed() {
+            @Override
+            public void onFileSelected(final java.io.File f) {
+                if (f == null)
+                    return;
+                ui.ask("Credit to show under the photo (optional)", "", false, new Ui.Text() {
+                    @Override
+                    public void accept(final String credit) {
+                        savePhoto(f, aircraft, key, credit);
+                    }
+                });
+            }
+
+            @Override
+            public void onDialogClosed() {
+            }
+        }, "jpg", "jpeg", "jpe", "jfif", "png", "webp");
+    }
+
+    private void savePhoto(final java.io.File f, final boolean aircraft, final String key, final String credit) {
+        toast("Saving the picture...");
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                final String problem = engine.photos.save(f, aircraft, key, credit);
+                getMapView().post(new Runnable() {
+                    @Override
+                    public void run() {
+                        toast(problem == null ? "Picture saved" : problem);
+                        draw();
+                    }
+                });
+            }
+        }, "SkyWatch-photo").start();
     }
 
     // ------------------------------------------------------------ setup
@@ -1922,6 +2427,27 @@ public final class Panel extends DropDownReceiver implements DropDown.OnStateLis
         ui.note(content, "Data: tar1090-db (Mictronics database), plane-alert-db by SDR-Enthusiasts (ODbL), "
                 + "live data from adsb.fi (personal, non-commercial use) and adsb.lol (ODbL). "
                 + "Not for navigation or flight safety.");
+
+        ui.heading(content, "Backup and restore").setTag("section");
+        ui.note(content, "A backup is one zip file holding your settings (including the watch list and zones), your "
+                + "notes on aircraft and the pictures you added. It does not include the aircraft database, "
+                + "recordings or alert history. It also holds your pinned centre point and receiver addresses, so "
+                + "keep it private.");
+        ui.buttons(content, option("Create backup", false, new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    offerFile("Backup saved", engine.createBackup());
+                } catch (java.io.IOException e) {
+                    toast("Backup failed: " + Sources.brief(e));
+                }
+            }
+        }), option("Restore from backup", false, new Runnable() {
+            @Override
+            public void run() {
+                chooseBackup();
+            }
+        }));
 
         ui.heading(content, "Keeping reception running").setTag("section");
         ui.text(content, engine.keepAlive.report(), 12, Ui.DIM, false);

@@ -69,6 +69,9 @@ public final class Engine {
 
     interface Listener {
         void onTick();
+
+        /** A SkyWatch package arrived through ATAK and has been copied to the import folder. */
+        void onPackage(File f);
     }
 
     final MapView mapView;
@@ -209,6 +212,115 @@ public final class Engine {
         } catch (IOException e) {
             Log.e(TAG, "could not save settings", e);
         }
+    }
+
+    // ------------------------------------------------------------ backup
+
+    /** Called by ATAK's importer when a SkyWatch package arrives. Keeps a copy and tells the user; imports nothing. */
+    private String lastPackage = "";
+    private long lastPackageAt;
+
+    boolean packageReceived(File f) {
+        try {
+            // ATAK can hand over the same package more than once; only the first one in a short while counts
+            String id = f.getName() + ":" + f.length();
+            long t = System.currentTimeMillis();
+            if (id.equals(lastPackage) && t - lastPackageAt < 60000)
+                return true;
+            lastPackage = id;
+            lastPackageAt = t;
+            File in = new File(dir, "import");
+            if (!in.isDirectory() && !in.mkdirs())
+                return false;
+            final File keep = new File(in, f.getName().replaceAll("[^A-Za-z0-9._-]", "_"));
+            if (!keep.equals(f)) {
+                java.io.InputStream i = new FileInputStream(f);
+                OutputStream o = new FileOutputStream(keep);
+                try {
+                    copy(i, o);
+                } finally {
+                    o.close();
+                    i.close();
+                }
+            }
+            handler.post(new Runnable() {
+                @Override
+                public void run() {
+                    if (disposed)
+                        return;
+                    if (listener != null)
+                        listener.onPackage(keep);
+                }
+            });
+            return true;
+        } catch (Exception e) {
+            Log.w(TAG, "could not keep a received package", e);
+            return false;
+        }
+    }
+
+    /** A package for other people: the watch list and/or the user's own pictures, nothing else. */
+    File createShare(boolean watch, boolean pictures) throws IOException {
+        File out = new File(new File(dir, "export"), "SkyWatch-share-"
+                + new java.text.SimpleDateFormat("yyyyMMdd-HHmm", java.util.Locale.US).format(new java.util.Date())
+                + ".zip");
+        com.skywatch.atak.core.SharePack.create(out, dir,
+                watch ? com.skywatch.atak.core.WatchShare.export(config.watches) : null, pictures, Sources.VERSION,
+                out.getName().replace(".zip", ""));
+        return out;
+    }
+
+    int ownPhotoCount() {
+        return com.skywatch.atak.core.SharePack.ownPhotos(new File(dir, "photos").getParentFile());
+    }
+
+    /** Adds a package's pictures to this phone. Slow, so not on the main thread. Returns the number added or -1. */
+    int importSharePhotos(File zip) {
+        return com.skywatch.atak.core.SharePack.importPhotos(zip, dir);
+    }
+
+    /** Writes settings, notes and the user's pictures into one zip in the export folder. */
+    File createBackup() throws IOException {
+        save();
+        File out = new File(new File(dir, "export"), "SkyWatch-backup-"
+                + new java.text.SimpleDateFormat("yyyyMMdd-HHmm", java.util.Locale.US).format(new java.util.Date())
+                + ".zip");
+        com.skywatch.atak.core.Backup.create(out, dir, Sources.VERSION);
+        return out;
+    }
+
+    /** Unpacks a backup's files. Slow work, so not on the main thread. Returns null or the reason it failed. */
+    String restoreBackupFiles(File zip) {
+        return com.skywatch.atak.core.Backup.restore(zip, dir);
+    }
+
+    /** Makes the restored settings and notes the live ones. Call on the main thread after restoreBackupFiles. */
+    void applyRestored() {
+        try {
+            Config fresh = Config.fromJson(read(new File(dir, "config.json")));
+            for (java.lang.reflect.Field f : Config.class.getFields()) {
+                int m = f.getModifiers();
+                if (java.lang.reflect.Modifier.isStatic(m) || java.lang.reflect.Modifier.isFinal(m))
+                    continue;                   // the three collections are copied below
+                try {
+                    f.set(config, f.get(fresh));
+                } catch (IllegalAccessException ex) {
+                    Log.w(TAG, "could not restore " + f.getName());
+                }
+            }
+            config.rules.clear();
+            config.rules.putAll(fresh.rules);
+            config.rings.clear();
+            config.rings.addAll(fresh.rings);
+            config.watches.clear();
+            config.watches.addAll(fresh.watches);
+        } catch (Exception ex) {
+            Log.e(TAG, "restored settings unreadable", ex);
+        }
+        receiver.reloadNotes();
+        save();
+        centerChanged();
+        restartSources();
     }
 
     private void loadTypes() {
@@ -789,6 +901,21 @@ public final class Engine {
                 int p = rank(x) - rank(y);
                 if (p != 0)
                     return p;
+                int by = config.sortBy;
+                if (by == 1 || by == 2) {
+                    // missing altitude always goes last, whichever way the list runs
+                    boolean nx = Double.isNaN(x.a.altFt), ny = Double.isNaN(y.a.altFt);
+                    if (nx != ny)
+                        return nx ? 1 : -1;
+                    if (!nx && x.a.altFt != y.a.altFt)
+                        return by == 1 ? Double.compare(y.a.altFt, x.a.altFt) : Double.compare(x.a.altFt, y.a.altFt);
+                } else if (by == 3) {
+                    boolean nx = Double.isNaN(x.a.speedKt), ny = Double.isNaN(y.a.speedKt);
+                    if (nx != ny)
+                        return nx ? 1 : -1;
+                    if (!nx && x.a.speedKt != y.a.speedKt)
+                        return Double.compare(y.a.speedKt, x.a.speedKt);
+                }
                 double a = Double.isNaN(x.distance) ? 1e12 : x.distance;
                 double b = Double.isNaN(y.distance) ? 1e12 : y.distance;
                 return Double.compare(a, b);

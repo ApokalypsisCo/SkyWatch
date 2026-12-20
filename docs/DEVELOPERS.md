@@ -1,4 +1,4 @@
-# SkyWatch 1.34: developer notes
+# SkyWatch 1.37: developer notes
 
 Live aircraft on the ATAK map from free online feeds and/or a local ADS-B receiver, with an offline
 aircraft database, watchlist, per-category map symbols, geofence rings with their own vibration

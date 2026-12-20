@@ -165,6 +165,7 @@ public final class Config {
     public boolean followAuto = true;         // follow aircraft that raised an approach alert beyond the range
     public boolean followToDestination;       // stop following at the destination, not at the distance limit
     public int followMaxNm = 100;             // how far beyond the detection range to keep following
+    public int sortBy = 0;                    // Aircraft list order: 0 nearest, 1 highest, 2 lowest, 3 fastest
     public int highlightSize = 1;             // Show on map ring size: 0 small, 1 medium, 2 large, 3 extra large
     public int lostMode = 3;                  // lost aircraft stay on the map: 0 off, 1 watched, 2 approach alerts, 3 both, 4 all
     public int lostMinutes = 30;              // how long they stay (minutes); 0 until cleared
@@ -291,6 +292,7 @@ public final class Config {
         m.put("respectDnd", respectDnd);
         m.put("standoffBasis", standoffBasis);
         m.put("highlightSize", highlightSize);
+        m.put("sortBy", sortBy);
         m.put("lostMode", lostMode);
         m.put("lostMinutes", lostMinutes);
         m.put("ringOpacity", ringOpacity);
@@ -410,6 +412,7 @@ public final class Config {
         c.followMaxNm = clamp((int) Json.num(m, "followMaxNm", c.followMaxNm), 10, 500);
         c.respectDnd = Json.bool(m, "respectDnd", c.respectDnd);
         c.highlightSize = clamp((int) Json.num(m, "highlightSize", 1), 0, 3);
+        c.sortBy = clamp((int) Json.num(m, "sortBy", 0), 0, 3);
         c.lostMode = clamp((int) Json.num(m, "lostMode", c.lostMode), 0, 4);
         c.lostMinutes = clamp((int) Json.num(m, "lostMinutes", c.lostMinutes), 0, 1440);
         c.standoffBasis = clamp((int) Json.num(m, "standoffBasis", 0), 0, 1);

@@ -1,4 +1,4 @@
-# SkyWatch 1.37: developer notes
+# SkyWatch 1.44: developer notes
 
 Live aircraft on the ATAK map from free online feeds and/or a local ADS-B receiver, with an offline
 aircraft database, watchlist, per-category map symbols, geofence rings with their own vibration
@@ -12,7 +12,7 @@ patterns, and approach warnings.
 
 ## First setup
 - Zones tab: choose the centre (my position, map centre, pinned point) and edit the rings.
-- Types tab: map symbol (friendly / hostile / neutral / unknown) and alerts for each category. "Look up a type" (the type reference) is on the Watch tab.
+- Setup > Aircraft types: map symbol (friendly / hostile / neutral / unknown) and alerts for each category. "Look up a type" (the type reference) is on the Watch tab.
 - Watch tab: tail numbers, hex addresses, type codes, callsign prefixes, operator text.
 - Setup tab: data sources.
 
@@ -161,3 +161,47 @@ or turn tracking off. The Ring opacity slider under Setup > Display sets how see
 ## Data credits
 tar1090-db (wiedehopf; database maintained by Mictronics). plane-alert-db (c) SDR-Enthusiasts and
 contributors, Open Database License 1.0.
+
+
+## Watch list file format
+
+A watch list import file (`.json`, up to 3 MB, up to 2,000 entries) looks like this. `folders`, `folder` and `note` are optional, and files without them (older versions) import as before.
+
+```json
+{
+  "skywatch": "watchlist",
+  "folders": [ { "name": "Rendition", "aff": "h" } ],
+  "entries": [
+    { "kind": "TAIL", "value": "N1HC", "aff": "", "detect": true, "folder": "Rendition", "note": "rendition, Gulfstream IV" }
+  ]
+}
+```
+
+- `kind`: `TAIL`, `HEX`, `TYPE`, `CALLSIGN` (starts with) or `OPERATOR` (operator or tag contains). `value` is upper-cased on import.
+- `aff`: `f`, `h`, `n`, `u`, or empty to use the folder's symbol, then the category's.
+- `folder` names a folder; it is made if not listed in `folders`. A folder's `aff` is its symbol. Alerts-off is never imported.
+- `note` is up to 500 characters. Names are limited to 40 characters.
+- Import with Watch > Import...: Add and update (new entries are added; an entry with the same `kind` and `value` takes the incoming `note`, `folder`, `aff` and `detect` when they are not blank) or Add new only. Nothing is deleted. Entries that cannot be used (unknown `kind`, empty or over-long `value`, more than 2,000) are skipped and counted. The same JSON, as `watchlist.json`, is what a share package holds.
+
+### Prompt for building a list with an LLM
+
+Copy everything between the lines into the LLM, then add a description of the aircraft you want (and, if you like, how to group them).
+
+---
+You are making a watch list file for SkyWatch, an Android plugin for ATAK. Output ONLY one JSON object, no explanation and no code fence, in exactly this shape:
+
+{"skywatch":"watchlist","folders":[{"name":"FOLDER NAME","aff":""}],"entries":[{"kind":"TAIL","value":"N12345","aff":"","detect":true,"folder":"FOLDER NAME","note":"short details"}]}
+
+Rules:
+- "skywatch" must be the text watchlist. "entries" is a list of up to 2000 entries.
+- "kind" must be one of: TAIL (registration, such as N12345 or G-ABCD; one registration per entry), HEX (ICAO hex address, exactly 6 hex digits, such as A1B2C3), TYPE (ICAO type code, such as B738 or GLF4), CALLSIGN (callsign prefix, such as RCH), OPERATOR (text that appears in the owner or operator name in the database, such as OHIO DEPT OF PUBLIC SAFETY; matched as written, so use the wording the database uses).
+- "value" is text, upper case, at most 60 characters. Never invent a registration, hex address or type. If you are not sure of a value, leave that aircraft out and say nothing about it inside the JSON.
+- If one aircraft has several registrations, make one TAIL entry for each and say so in each note.
+- "aff" is "" (use the folder's or the category's symbol) or one of "f" (friendly), "h" (hostile), "n" (neutral), "u" (unknown).
+- "detect" is true to alert when the aircraft is detected, otherwise false.
+- "note" is optional, up to 500 characters: who uses the aircraft, why it is watched, and words someone might search for. Leave it out if there is nothing to say.
+- "folder" is optional, up to 40 characters. Every folder you name must also be in the "folders" list, which holds objects with "name" and "aff" ("" or f, h, n, u). Use no folder for entries that need none.
+- Use plain double quotes and valid JSON: no comments, no trailing commas.
+---
+
+Save the reply as a file ending in `.json`, put it on the phone, and open Watch > Import... > Browse for a file. SkyWatch reports how many entries it added, updated and skipped (and why); fix the skipped ones and import again.

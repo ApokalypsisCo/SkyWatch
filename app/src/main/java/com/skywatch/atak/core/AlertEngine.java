@@ -117,6 +117,8 @@ public final class AlertEngine {
                             cfg.emergencyPattern, 100, now));
                 }
             }
+            if (cfg.muted(watch))
+                continue;      // its folder has alerts switched off (an emergency squawk is still reported above)
             if (!s.detected && ((watch != null && watch.detectAlert) || (watch == null && rule.detectAlert))) {
                 s.detected = true;
                 out.add(event(Kind.DETECTED, a, cat, watch != null ? "Watchlist aircraft detected"

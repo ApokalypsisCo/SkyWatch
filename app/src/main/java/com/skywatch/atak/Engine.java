@@ -260,14 +260,99 @@ public final class Engine {
     }
 
     /** A package for other people: the watch list and/or the user's own pictures, nothing else. */
-    File createShare(boolean watch, boolean pictures) throws IOException {
+    File createShare(boolean watch, boolean pictures, java.util.Set<String> folders) throws IOException {
         File out = new File(new File(dir, "export"), "SkyWatch-share-"
                 + new java.text.SimpleDateFormat("yyyyMMdd-HHmm", java.util.Locale.US).format(new java.util.Date())
                 + ".zip");
         com.skywatch.atak.core.SharePack.create(out, dir,
-                watch ? com.skywatch.atak.core.WatchShare.export(config.watches) : null, pictures, Sources.VERSION,
+                watch ? com.skywatch.atak.core.WatchShare.export(config.watches, config.folders, folders) : null, pictures, Sources.VERSION,
                 out.getName().replace(".zip", ""));
         return out;
+    }
+
+    private boolean snapBusy;
+
+    /**
+     * Fills in, in the background, what the offline database says about each tail, hex and type entry on the
+     * watch list, so the list can be searched by it. Does nothing when everything is already filled in.
+     */
+    void snapshotsAsync() {
+        final AircraftDb db = database();
+        if (db == null)
+            return;
+        boolean need = config.snapStamp != db.stamp();
+        for (Config.Watch w : config.watches)
+            if (w.snap.length() == 0 && (w.kind == Config.WatchKind.TAIL || w.kind == Config.WatchKind.HEX
+                    || (w.kind == Config.WatchKind.TYPE && types.all().get(w.value) != null))) {
+                need = true;
+                break;
+            }
+        if (!need)
+            return;
+        synchronized (this) {
+            if (snapBusy)
+                return;
+            snapBusy = true;
+        }
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    long stamp = db.stamp();
+                    boolean all = config.snapStamp != stamp;
+                    java.util.List<Config.Watch> todo = new java.util.ArrayList<Config.Watch>();
+                    java.util.Set<String> regs = new java.util.HashSet<String>();
+                    for (Config.Watch w : new java.util.ArrayList<Config.Watch>(config.watches)) {
+                        if (w.kind == Config.WatchKind.TYPE) {
+                            TypeTable.Info t = types.all().get(w.value);
+                            w.snap = t == null ? "" : t.name + " " + t.role;
+                        } else if (w.kind == Config.WatchKind.HEX) {
+                            if (all || w.snap.length() == 0)
+                                todo.add(w);
+                        } else if (w.kind == Config.WatchKind.TAIL) {
+                            if (all || w.snap.length() == 0) {
+                                todo.add(w);
+                                regs.add(com.skywatch.atak.core.Words.compact(w.value));
+                            }
+                        }
+                    }
+                    java.util.Map<String, AircraftDb.Record> found = regs.isEmpty()
+                            ? new java.util.HashMap<String, AircraftDb.Record>() : db.byRegistration(regs);
+                    for (Config.Watch w : todo) {
+                        AircraftDb.Record r = null;
+                        if (w.kind == Config.WatchKind.HEX) {
+                            try {
+                                r = db.lookup(Integer.parseInt(w.value.replace("~", ""), 16));
+                            } catch (NumberFormatException ex) {
+                                r = null;
+                            }
+                        } else
+                            r = found.get(com.skywatch.atak.core.Words.compact(w.value));
+                        w.snap = r == null ? "-" : snapshot(r);
+                    }
+                    config.snapStamp = stamp;
+                    save();
+                } catch (Exception ex) {
+                    Log.w(TAG, "watch list snapshots failed: " + ex);
+                } finally {
+                    synchronized (Engine.this) {
+                        snapBusy = false;
+                    }
+                }
+            }
+        }, "SkyWatch-snap").start();
+    }
+
+    private static String snapshot(AircraftDb.Record r) {
+        StringBuilder b = new StringBuilder();
+        String[] parts = { r.reg, new com.skywatch.atak.core.Aircraft(r.icao).hex(), r.type, r.desc, r.operator };
+        for (String p : parts)
+            if (p != null && p.length() > 0) {
+                if (b.length() > 0)
+                    b.append(" - ");
+                b.append(p);
+            }
+        return b.toString();
     }
 
     int ownPhotoCount() {
@@ -314,6 +399,8 @@ public final class Engine {
             config.rings.addAll(fresh.rings);
             config.watches.clear();
             config.watches.addAll(fresh.watches);
+            config.folders.clear();
+            config.folders.addAll(fresh.folders);
         } catch (Exception ex) {
             Log.e(TAG, "restored settings unreadable", ex);
         }
@@ -358,6 +445,7 @@ public final class Engine {
         db = next;
         store.setEnricher(next);
         dbStatus = next.size() + " aircraft in the offline database";
+        snapshotsAsync();
     }
 
     private interface Job {
@@ -1084,8 +1172,8 @@ public final class Engine {
         v.a = a;
         v.category = Classifier.classify(a, types);
         v.watch = config.match(a);
-        v.affiliation = v.watch != null && v.watch.affiliation != 0 ? v.watch.affiliation
-                : config.rule(v.category).affiliation;
+        char wa = config.watchAffiliation(v.watch);
+        v.affiliation = wa != 0 ? wa : config.rule(v.category).affiliation;
         v.cotType = Classifier.cotType(a, v.category, v.affiliation, types);
         double[] p = a.positionAt(now);
         if (p != null) {

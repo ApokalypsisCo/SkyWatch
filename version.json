@@ -1,5 +1,5 @@
 {
-  "version": "1.39",
-  "notes": "Share and import watch lists and photos, your own aircraft photos, backup and restore, list sorting, watch list Details button.",
+  "version": "1.44",
+  "notes": "Sharing dialog scrolls when there are many folders, shows the total entry count, and has Tick all / Untick all.",
   "url": "https://github.com/ApokalypsisCo/SkyWatch/releases"
 }

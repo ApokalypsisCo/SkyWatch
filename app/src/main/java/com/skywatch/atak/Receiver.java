@@ -686,7 +686,7 @@ final class Receiver {
 
     File exportWatchlist() throws IOException {
         File f = new File(exportDir, "skywatch-watchlist.json");
-        write(f, WatchShare.export(engine.config.watches));
+        write(f, WatchShare.export(engine.config.watches, engine.config.folders));
         return f;
     }
 
@@ -701,7 +701,7 @@ final class Receiver {
                 continue;
             Arrays.sort(f);
             for (File x : f)
-                if (x.getName().endsWith(".json") && x.length() < 1000000)
+                if (x.getName().endsWith(".json") && x.length() < 3000000)
                     out.add(x);
                 else if (d == importDir && (x.getName().endsWith(".zip") || x.getName().endsWith(".swpack"))
                         && com.skywatch.atak.core.SharePack.inspect(x) != null)
@@ -710,20 +710,15 @@ final class Receiver {
         return out;
     }
 
-    /** Returns how many entries were added or replaced, or -1 when the file is not a SkyWatch watchlist. */
-    int importWatchlist(File f, boolean replace) {
+    /** Imports a plain watch list file; null when it is not one. {@code update} also updates entries already there. */
+    WatchShare.Result importWatchlist(File f, boolean update) {
         try {
-            List<Config.Watch> l = WatchShare.parse(read(f));
-            if (l == null)
-                return -1;
-            if (replace) {
-                engine.config.watches.clear();
-                engine.config.watches.addAll(l);
-                return l.size();
-            }
-            return WatchShare.merge(engine.config.watches, l);
+            WatchShare.Parsed p = WatchShare.parseAll(read(f));
+            if (p == null)
+                return null;
+            return update ? WatchShare.mergeUpdate(engine.config, p) : WatchShare.merge(engine.config, p);
         } catch (IOException e) {
-            return -1;
+            return null;
         }
     }
 

@@ -17,6 +17,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Set;
 import java.util.Locale;
 import java.util.Map;
 
@@ -116,13 +117,22 @@ public final class AircraftDb implements Closeable, Store.Enricher {
         a.dbFlags |= r.flags;
     }
 
-    /** Searches registration, address, operator and type. Slow (reads the whole file): call off the UI thread. */
+    /** The file's last-changed time; changes when the database is replaced. */
+    public long stamp() {
+        return path.lastModified();
+    }
+
+    /**
+     * Searches registration, address, type, description and operator. Every word typed must be found, in
+     * any order; a phrase in quotes must match as written. Slow (reads the whole file): call off the UI thread.
+     */
     public List<Record> search(String query, int limit) throws IOException {
         List<Record> out = new ArrayList<Record>();
         String q = query.trim().toUpperCase(Locale.US);
         if (q.length() < 2)
             return out;
-        String qReg = q.replace("-", "");
+        String qReg = Words.compact(q);
+        Words.Query words = Words.parse(query);
         int[] byOffset = new int[keys.length];
         long[] order = new long[keys.length];
         for (int i = 0; i < keys.length; i++)
@@ -148,12 +158,12 @@ public final class AircraftDb implements Closeable, Store.Enricher {
                 Record r = record(keys[idx], new String(b, "UTF-8"));
                 if (r == null)
                     continue;
-                String reg = r.reg.toUpperCase(Locale.US).replace("-", "");
+                String reg = Words.compact(r.reg);
                 Aircraft a = new Aircraft(r.icao);
-                if (reg.equals(qReg) || a.hex().equals(q))
+                if (reg.equals(qReg) || a.hex().equals(q) || (qReg.length() >= 3 && reg.equals("N" + qReg)))
                     out.add(0, r);
-                else if (loose.size() < limit && (reg.startsWith(qReg) || r.type.equalsIgnoreCase(q)
-                        || r.operator.toUpperCase(Locale.US).contains(q)))
+                else if (loose.size() < limit && ((qReg.length() >= 2 && reg.startsWith(qReg)) || r.type.equalsIgnoreCase(q)
+                        || Words.matches(words, r.reg + " " + r.type + " " + r.desc + " " + r.operator)))
                     loose.add(r);
             }
         } finally {
@@ -162,6 +172,45 @@ public final class AircraftDb implements Closeable, Store.Enricher {
         for (Record r : loose)
             if (out.size() < limit)
                 out.add(r);
+        return out;
+    }
+
+    /** The records for these registrations (letters and digits only, upper case), found in one pass over the file. */
+    public Map<String, Record> byRegistration(Set<String> regs) throws IOException {
+        Map<String, Record> out = new HashMap<String, Record>();
+        if (regs.isEmpty())
+            return out;
+        int[] byOffset = new int[keys.length];
+        long[] order = new long[keys.length];
+        for (int i = 0; i < keys.length; i++)
+            order[i] = ((long) offs[i] << 32) | i;
+        Arrays.sort(order);
+        for (int i = 0; i < keys.length; i++)
+            byOffset[i] = (int) order[i];
+        FileInputStream fis = new FileInputStream(path);
+        try {
+            DataInputStream in = new DataInputStream(new BufferedInputStream(fis, 65536));
+            long skip = base;
+            while (skip > 0)
+                skip -= in.skip(skip);
+            long pos = 0;
+            for (int k = 0; k < keys.length && out.size() < regs.size(); k++) {
+                int idx = byOffset[k];
+                while (pos < offs[idx])
+                    pos += in.skip(offs[idx] - pos);
+                byte[] b = new byte[in.readUnsignedShort()];
+                in.readFully(b);
+                pos += 2 + b.length;
+                Record r = record(keys[idx], new String(b, "UTF-8"));
+                if (r == null || r.reg.length() == 0)
+                    continue;
+                String reg = Words.compact(r.reg);
+                if (regs.contains(reg))
+                    out.put(reg, r);
+            }
+        } finally {
+            fis.close();
+        }
         return out;
     }
 

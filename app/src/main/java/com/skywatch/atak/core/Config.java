@@ -105,6 +105,9 @@ public final class Config {
         public char affiliation = 0;         // 0 = keep the category's choice
         public boolean detectAlert = true;
         public boolean enabled = true;
+        public String note = "";             // details, shown with the entry and shared with the list
+        public String folder = "";           // "" = not in a folder
+        public String snap = "";             // what the offline database says about it, for searching; "-" = not found
 
         public Watch() {
         }
@@ -133,6 +136,63 @@ public final class Config {
                             .contains(value);
             }
         }
+    }
+
+    /** A named group of watch list entries. Entries in a folder stay on the watch list. */
+    public static final class Folder {
+        public String name = "";
+        public char affiliation = 0;         // 0 = no colour of its own: entries keep the category's choice
+        public boolean alertsOff;            // no detection, ring or approach alerts for entries in this folder
+
+        public Folder() {
+        }
+
+        public Folder(String n) {
+            name = n.trim();
+        }
+    }
+
+    public final List<Folder> folders = new ArrayList<Folder>();
+    public long snapStamp;      // database file time the snapshots in the watch list were taken from
+
+    public Folder folder(String name) {
+        if (name == null || name.length() == 0)
+            return null;
+        for (Folder f : folders)
+            if (f.name.equalsIgnoreCase(name))
+                return f;
+        return null;
+    }
+
+    /** The folder with this name, made if it is not there yet. Null for "". */
+    public Folder folderOrNew(String name) {
+        name = name == null ? "" : name.trim();
+        if (name.length() == 0)
+            return null;
+        if (name.length() > 40)
+            name = name.substring(0, 40);
+        Folder f = folder(name);
+        if (f == null) {
+            f = new Folder(name);
+            folders.add(f);
+        }
+        return f;
+    }
+
+    /** The symbol colour an entry gets: its own, else its folder's, else 0 (the category's). */
+    public char watchAffiliation(Watch w) {
+        if (w == null)
+            return 0;
+        if (w.affiliation != 0)
+            return w.affiliation;
+        Folder f = folder(w.folder);
+        return f == null ? 0 : f.affiliation;
+    }
+
+    /** True when the entry is in a folder whose alerts are switched off. */
+    public boolean muted(Watch w) {
+        Folder f = w == null ? null : folder(w.folder);
+        return f != null && f.alertsOff;
     }
 
     // sources
@@ -232,9 +292,39 @@ public final class Config {
     }
 
     public Watch match(Aircraft a) {
-        for (Watch w : watches)
-            if (w.matches(a))
+        if (watches.isEmpty())
+            return null;
+        // worked out once per aircraft, not once per entry: the list can hold thousands
+        String reg = a.reg.toUpperCase(Locale.US).replace("-", "");
+        String call = a.callsign.replace("-", "");
+        String hex = a.hex();
+        String ops = null;
+        for (Watch w : watches) {
+            if (!w.enabled || w.value.length() == 0)
+                continue;
+            boolean hit;
+            switch (w.kind) {
+                case TAIL:
+                    String v = w.value.replace("-", "");
+                    hit = reg.equals(v) || call.equals(v);
+                    break;
+                case HEX:
+                    hit = hex.equals(w.value);
+                    break;
+                case TYPE:
+                    hit = a.typeCode.equalsIgnoreCase(w.value);
+                    break;
+                case CALLSIGN:
+                    hit = a.callsign.startsWith(w.value);
+                    break;
+                default:
+                    if (ops == null)
+                        ops = (a.operator + " | " + a.listCategory + " | " + a.tags).toUpperCase(Locale.US);
+                    hit = ops.contains(w.value);
+            }
+            if (hit)
                 return w;
+        }
         return null;
     }
 
@@ -368,9 +458,25 @@ public final class Config {
             o.put("aff", w.affiliation == 0 ? "" : String.valueOf(w.affiliation));
             o.put("detect", w.detectAlert);
             o.put("enabled", w.enabled);
+            if (w.note.length() > 0)
+                o.put("note", w.note);
+            if (w.folder.length() > 0)
+                o.put("folder", w.folder);
+            if (w.snap.length() > 0)
+                o.put("snap", w.snap);
             wl.add(o);
         }
         m.put("watches", wl);
+        List<Object> fl = new ArrayList<Object>();
+        for (Folder f : folders) {
+            Map<String, Object> o = new LinkedHashMap<String, Object>();
+            o.put("name", f.name);
+            o.put("aff", f.affiliation == 0 ? "" : String.valueOf(f.affiliation));
+            o.put("alertsOff", f.alertsOff);
+            fl.add(o);
+        }
+        m.put("folders", fl);
+        m.put("snapStamp", snapStamp);
         return Json.write(m);
     }
 
@@ -498,9 +604,32 @@ public final class Config {
                 w.affiliation = a.length() == 1 ? a.charAt(0) : 0;
                 w.detectAlert = Json.bool(o, "detect", true);
                 w.enabled = Json.bool(o, "enabled", true);
+                w.note = Json.str(o, "note", "");
+                w.folder = Json.str(o, "folder", "").trim();
+                w.snap = Json.str(o, "snap", "");
                 c.watches.add(w);
             }
         }
+        Object ss = m.get("snapStamp");
+        c.snapStamp = ss instanceof Number ? ((Number) ss).longValue() : 0;
+        if (m.get("folders") instanceof List) {
+            for (Object x : (List<?>) m.get("folders")) {
+                if (!(x instanceof Map))
+                    continue;
+                Map<?, ?> o = (Map<?, ?>) x;
+                String name = Json.str(o, "name", "").trim();
+                if (name.length() == 0 || c.folder(name) != null)
+                    continue;
+                Folder f = new Folder(name);
+                String a = Json.str(o, "aff", "");
+                f.affiliation = a.length() == 1 && "fhnu".indexOf(a.charAt(0)) >= 0 ? a.charAt(0) : 0;
+                f.alertsOff = Json.bool(o, "alertsOff", false);
+                c.folders.add(f);
+            }
+        }
+        for (Watch w : c.watches)
+            if (w.folder.length() > 0)
+                c.folderOrNew(w.folder);
         c.sortRings();
         return c;
     }

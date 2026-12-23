@@ -8,6 +8,7 @@ import android.util.Log;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.CheckBox;
+import android.widget.CompoundButton;
 import android.widget.EditText;
 import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
@@ -238,6 +239,7 @@ public final class Panel extends DropDownReceiver implements DropDown.OnStateLis
 
     private void saved() {
         engine.save();
+        engine.snapshotsAsync();
         draw();
     }
 
@@ -551,6 +553,8 @@ public final class Panel extends DropDownReceiver implements DropDown.OnStateLis
                 toast("Highlight cleared");
             }
         }));
+        if (v.watch != null && v.watch.note.length() > 0)
+            ui.text(content, "Watch list note: " + v.watch.note, 13, 0xFFFFD28A, false);
         ui.buttons(content, ui.pill("Watch this aircraft", false, new View.OnClickListener() {
             @Override
             public void onClick(View x) {
@@ -1009,31 +1013,98 @@ public final class Panel extends DropDownReceiver implements DropDown.OnStateLis
                     }
                 });
             }
+        }), ui.pill("New folder", false, new View.OnClickListener() {
+            @Override
+            public void onClick(View x) {
+                ui.ask("Name for the new folder", "", false, new Ui.Text() {
+                    @Override
+                    public void accept(String s) {
+                        if (s.trim().length() == 0)
+                            return;
+                        if (engine.config.folder(s.trim()) != null)
+                            toast("There is already a folder with that name");
+                        else {
+                            engine.config.folderOrNew(s);
+                            openFolders.add(s.trim().toLowerCase(Locale.US));
+                            saved();
+                        }
+                    }
+                });
+            }
         }));
-        if (engine.config.watches.isEmpty())
-            ui.note(content, "The watchlist is empty.");
-        for (final Config.Watch w : engine.config.watches) {
-            LinearLayout card = ui.card(content, w.enabled ? Ui.ACCENT : 0xFF555555, new View.OnClickListener() {
+        ui.buttons(content, ui.pill(watchQuery.length() > 0 ? "Clear search" : "Search list", false,
+                new View.OnClickListener() {
+                    @Override
+                    public void onClick(View x) {
+                        if (watchQuery.length() > 0) {
+                            watchQuery = "";
+                            watchWords = com.skywatch.atak.core.Words.parse("");
+                            draw();
+                            return;
+                        }
+                        ui.ask("Search entries, details, database information and folders", "", false, new Ui.Text() {
+                            @Override
+                            public void accept(String s) {
+                                watchQuery = s.trim();
+                                watchWords = com.skywatch.atak.core.Words.parse(watchQuery);
+                                draw();
+                            }
+                        });
+                    }
+                }), ui.pill(selecting ? "Done selecting" : "Select", selecting, new View.OnClickListener() {
+                    @Override
+                    public void onClick(View x) {
+                        selecting = !selecting;
+                        picked.clear();
+                        draw();
+                    }
+                }));
+        if (selecting) {
+            ui.note(content, picked.size() + " selected. Tap entries to tick them.");
+            ui.buttons(content, ui.pill("Tick all shown", false, new View.OnClickListener() {
                 @Override
                 public void onClick(View x) {
-                    editWatch(w);
+                    for (Config.Watch w : engine.config.watches)
+                        if (watchMatches(w) && (watchQuery.length() > 0 || w.folder.length() == 0
+                                || openFolders.contains(w.folder.toLowerCase(Locale.US))))
+                            picked.add(w);
+                    draw();
                 }
-            });
-            ui.text(card, w.value, 15, Color.WHITE, true);
-            ui.note(card, w.kind.title + " - " + affName(w.affiliation) + (w.detectAlert ? " - alert when detected" : "")
-                    + (w.enabled ? "" : " - OFF"));
-            ui.buttons(card, ui.pill("Details", false, new View.OnClickListener() {
+            }), ui.pill("Clear ticks", false, new View.OnClickListener() {
                 @Override
                 public void onClick(View x) {
-                    watchDetails(w);
+                    picked.clear();
+                    draw();
                 }
-            }), ui.pill("Edit", false, new View.OnClickListener() {
+            }));
+            ui.buttons(content, ui.pill("Move to folder", true, new View.OnClickListener() {
                 @Override
                 public void onClick(View x) {
-                    editWatch(w);
+                    if (picked.isEmpty())
+                        toast("Tick some entries first");
+                    else
+                        moveTo(new ArrayList<Config.Watch>(picked));
+                }
+            }), ui.pill("Delete", false, new View.OnClickListener() {
+                @Override
+                public void onClick(View x) {
+                    if (picked.isEmpty()) {
+                        toast("Tick some entries first");
+                        return;
+                    }
+                    ui.confirm("Delete " + picked.size() + " entries?", "They are removed from the watch list.",
+                            "Delete", new Runnable() {
+                                @Override
+                                public void run() {
+                                    engine.config.watches.removeAll(picked);
+                                    picked.clear();
+                                    saved();
+                                }
+                            });
                 }
             }));
         }
+        drawWatchEntries();
         ui.heading(content, "Aircraft notes (" + engine.receiver.notes.size() + ")").setTag("section");
         ui.note(content, "Add a note from an aircraft's detail screen. Tap one here to edit or remove it.");
         for (final String[] n : engine.receiver.notes.list()) {
@@ -1047,6 +1118,258 @@ public final class Panel extends DropDownReceiver implements DropDown.OnStateLis
             ui.note(card, n[1]);
         }
         collapseSections();
+    }
+
+    private String watchQuery = "";
+    private com.skywatch.atak.core.Words.Query watchWords = com.skywatch.atak.core.Words.parse("");
+    private boolean selecting;
+    private final java.util.Set<Config.Watch> picked = new java.util.HashSet<Config.Watch>();
+    private final java.util.Set<String> openFolders = new java.util.HashSet<String>();
+    private int watchLimit = 150;
+
+    private boolean watchMatches(Config.Watch w) {
+        if (watchQuery.length() == 0)
+            return true;
+        return com.skywatch.atak.core.Words.matches(watchWords, w.value + " " + w.note + " " + w.folder + " "
+                + w.kind.title + " " + ("-".equals(w.snap) ? "" : w.snap));
+    }
+
+    private void drawWatchEntries() {
+        Config cfg = engine.config;
+        if (cfg.watches.isEmpty()) {
+            ui.note(content, "The watchlist is empty.");
+            return;
+        }
+        if (watchQuery.length() > 0)
+            ui.note(content, "Showing entries that match \"" + watchQuery + "\".");
+        int[] budget = { watchLimit };
+        boolean any = false;
+        for (final Config.Folder f : new ArrayList<Config.Folder>(cfg.folders)) {
+            List<Config.Watch> in = new ArrayList<Config.Watch>();
+            int total = 0;
+            for (Config.Watch w : cfg.watches)
+                if (w.folder.equalsIgnoreCase(f.name)) {
+                    total++;
+                    if (watchMatches(w))
+                        in.add(w);
+                }
+            if (watchQuery.length() > 0 && in.isEmpty())
+                continue;
+            any = true;
+            final String key = f.name.toLowerCase(Locale.US);
+            boolean open = watchQuery.length() > 0 || openFolders.contains(key);
+            LinearLayout card = ui.card(content, f.alertsOff ? 0xFF555555 : 0xFFFFC107, new View.OnClickListener() {
+                @Override
+                public void onClick(View x) {
+                    if (!openFolders.remove(key))
+                        openFolders.add(key);
+                    draw();
+                }
+            });
+            ui.text(card, (open ? "v  " : ">  ") + f.name + "  (" + total + ")", 15, Color.WHITE, true);
+            ui.note(card, (f.affiliation == 0 ? "No symbol of its own" : "Symbol: " + affName(f.affiliation))
+                    + (f.alertsOff ? " - alerts OFF" : ""));
+            final List<Config.Watch> mine = in;
+            if (selecting)
+                ui.buttons(card, ui.pill("Tick these", false, new View.OnClickListener() {
+                    @Override
+                    public void onClick(View x) {
+                        picked.addAll(mine);
+                        draw();
+                    }
+                }));
+            else
+                ui.buttons(card, ui.pill("Folder settings", false, new View.OnClickListener() {
+                    @Override
+                    public void onClick(View x) {
+                        manageFolder(f);
+                    }
+                }));
+            if (open)
+                for (Config.Watch w : in) {
+                    if (budget[0]-- <= 0)
+                        break;
+                    drawWatchCard(w);
+                }
+        }
+        List<Config.Watch> loose = new ArrayList<Config.Watch>();
+        for (Config.Watch w : cfg.watches)
+            if (w.folder.length() == 0 && watchMatches(w))
+                loose.add(w);
+        if (!loose.isEmpty()) {
+            if (!cfg.folders.isEmpty() || any)
+                ui.heading(content, "Not in a folder (" + loose.size() + ")").setTag("plain");
+            for (Config.Watch w : loose) {
+                if (budget[0]-- <= 0)
+                    break;
+                drawWatchCard(w);
+            }
+        } else if (!any && watchQuery.length() > 0)
+            ui.note(content, "Nothing matches.");
+        if (budget[0] < 0)
+            ui.buttons(content, ui.pill("Show " + watchLimit + " more", true, new View.OnClickListener() {
+                @Override
+                public void onClick(View x) {
+                    watchLimit += 150;
+                    draw();
+                }
+            }));
+    }
+
+    private void drawWatchCard(final Config.Watch w) {
+        boolean ticked = picked.contains(w);
+        LinearLayout card = ui.card(content, selecting && ticked ? 0xFF4CAF50 : w.enabled ? Ui.ACCENT : 0xFF555555,
+                new View.OnClickListener() {
+                    @Override
+                    public void onClick(View x) {
+                        if (selecting) {
+                            if (!picked.remove(w))
+                                picked.add(w);
+                            draw();
+                        } else
+                            editWatch(w);
+                    }
+                });
+        ui.text(card, (selecting ? (ticked ? "[x]  " : "[  ]  ") : "") + w.value, 15, Color.WHITE, true);
+        char own = w.affiliation;
+        char fa = engine.config.watchAffiliation(w);
+        ui.note(card, w.kind.title + " - " + (own == 0 && fa != 0 ? affName(fa) + " (folder)" : affName(own))
+                + (engine.config.muted(w) ? " - folder alerts off" : w.detectAlert ? " - alert when detected" : "")
+                + (w.enabled ? "" : " - OFF"));
+        if (w.note.length() > 0)
+            ui.text(card, w.note, 13, 0xFFFFD28A, false);
+        if (w.snap.length() > 1)
+            ui.note(card, w.snap);
+        if (!selecting)
+            ui.buttons(card, ui.pill("Details", false, new View.OnClickListener() {
+                @Override
+                public void onClick(View x) {
+                    watchDetails(w);
+                }
+            }), ui.pill("Edit", false, new View.OnClickListener() {
+                @Override
+                public void onClick(View x) {
+                    editWatch(w);
+                }
+            }), ui.pill("Folder", false, new View.OnClickListener() {
+                @Override
+                public void onClick(View x) {
+                    List<Config.Watch> one = new ArrayList<Config.Watch>();
+                    one.add(w);
+                    moveTo(one);
+                }
+            }));
+    }
+
+    /** Asks for a folder (or none, or a new one) and puts the entries in it. */
+    private void moveTo(final List<Config.Watch> list) {
+        final Config cfg = engine.config;
+        final int n = cfg.folders.size();
+        String[] items = new String[n + 2];
+        items[0] = "Not in a folder";
+        for (int i = 0; i < n; i++)
+            items[i + 1] = cfg.folders.get(i).name;
+        items[n + 1] = "New folder...";
+        ui.choose("Move " + list.size() + (list.size() == 1 ? " entry" : " entries") + " to", items, new Ui.Index() {
+            @Override
+            public void accept(int i) {
+                if (i == 0 || i <= n) {
+                    String name = i == 0 ? "" : cfg.folders.get(i - 1).name;
+                    for (Config.Watch w : list)
+                        w.folder = name;
+                    picked.clear();
+                    if (name.length() > 0)
+                        openFolders.add(name.toLowerCase(Locale.US));
+                    saved();
+                    return;
+                }
+                ui.ask("Name for the new folder", "", false, new Ui.Text() {
+                    @Override
+                    public void accept(String s) {
+                        Config.Folder f = cfg.folderOrNew(s);
+                        if (f == null)
+                            return;
+                        for (Config.Watch w : list)
+                            w.folder = f.name;
+                        picked.clear();
+                        openFolders.add(f.name.toLowerCase(Locale.US));
+                        saved();
+                    }
+                });
+            }
+        });
+    }
+
+    private void manageFolder(final Config.Folder f) {
+        final Config cfg = engine.config;
+        int count = 0;
+        for (Config.Watch w : cfg.watches)
+            if (w.folder.equalsIgnoreCase(f.name))
+                count++;
+        final int total = count;
+        String[] items = { "Rename", "Symbol for the folder: " + affName(f.affiliation),
+                f.alertsOff ? "Turn alerts on" : "Turn alerts off", "Delete the folder (entries stay on the list)" };
+        ui.choose(f.name, items, new Ui.Index() {
+            @Override
+            public void accept(int i) {
+                if (i == 0)
+                    ui.ask("New name", f.name, false, new Ui.Text() {
+                        @Override
+                        public void accept(String s) {
+                            s = s.trim();
+                            if (s.length() == 0 || s.equals(f.name))
+                                return;
+                            Config.Folder other = cfg.folder(s);
+                            if (other != null && other != f) {
+                                toast("There is already a folder with that name");
+                                return;
+                            }
+                            for (Config.Watch w : cfg.watches)
+                                if (w.folder.equalsIgnoreCase(f.name))
+                                    w.folder = s;
+                            openFolders.remove(f.name.toLowerCase(Locale.US));
+                            openFolders.add(s.toLowerCase(Locale.US));
+                            f.name = s;
+                            saved();
+                        }
+                    });
+                else if (i == 1)
+                    ui.choose("Symbol for " + f.name, new String[] { "Category default", "Friendly", "Hostile",
+                            "Neutral", "Unknown" }, new Ui.Index() {
+                                @Override
+                                public void accept(int k) {
+                                    f.affiliation = k == 0 ? 0 : AFF[k - 1];
+                                    saved();
+                                }
+                            });
+                else if (i == 2) {
+                    if (f.alertsOff) {
+                        f.alertsOff = false;
+                        saved();
+                    } else
+                        ui.confirm("Turn off alerts for " + f.name + "?", "No detection, ring or approach alerts will "
+                                + "sound for the " + total + " aircraft in this folder. They stay on the watch list "
+                                + "and on the map. Emergency squawks are still reported.", "Turn off", new Runnable() {
+                                    @Override
+                                    public void run() {
+                                        f.alertsOff = true;
+                                        saved();
+                                    }
+                                });
+                } else
+                    ui.confirm("Delete the folder " + f.name + "?", "Its " + total + " entries stay on the watch list "
+                            + "and become ungrouped.", "Delete folder", new Runnable() {
+                                @Override
+                                public void run() {
+                                    for (Config.Watch w : cfg.watches)
+                                        if (w.folder.equalsIgnoreCase(f.name))
+                                            w.folder = "";
+                                    cfg.folders.remove(f);
+                                    saved();
+                                }
+                            });
+            }
+        });
     }
 
     private void editNote(final String hex) {
@@ -1070,21 +1393,161 @@ public final class Panel extends DropDownReceiver implements DropDown.OnStateLis
         final CheckBox photos = check(l, "My photos (" + pics + ")", pics > 0);
         watch.setEnabled(!engine.config.watches.isEmpty());
         photos.setEnabled(pics > 0);
-        new AlertDialog.Builder(ui.c).setTitle("Share").setView(l)
+        final List<CheckBox> folderBoxes = new ArrayList<CheckBox>();
+        final List<String> folderNames = new ArrayList<String>();
+        final List<Integer> folderCounts = new ArrayList<Integer>();
+        final List<View> folderViews = new ArrayList<View>();
+        if (!engine.config.folders.isEmpty()) {
+            folderViews.add(ui.text(l, "Folders to include (the notes go with the entries). "
+                    + "They are used only while Watch list is ticked:", 12, Ui.DIM, false));
+            int loose = 0;
+            for (Config.Watch w : engine.config.watches)
+                if (w.folder.length() == 0)
+                    loose++;
+            for (Config.Folder f : engine.config.folders) {
+                int c = 0;
+                for (Config.Watch w : engine.config.watches)
+                    if (w.folder.equalsIgnoreCase(f.name))
+                        c++;
+                folderBoxes.add(check(l, f.name + " (" + c + ")", true));
+                folderNames.add(f.name);
+                folderCounts.add(Integer.valueOf(c));
+            }
+            if (loose > 0) {
+                folderBoxes.add(check(l, "Not in a folder (" + loose + ")", true));
+                folderNames.add("");
+                folderCounts.add(Integer.valueOf(loose));
+            }
+        }
+        if (folderBoxes.size() > 1) {
+            LinearLayout bulk = ui.row();
+            LinearLayout.LayoutParams gap = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            gap.setMargins(0, ui.dp(4), ui.dp(8), ui.dp(4));
+            bulk.addView(ui.pill("Tick all folders", false, new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    for (CheckBox cb : folderBoxes)
+                        cb.setChecked(true);
+                }
+            }), gap);
+            bulk.addView(ui.pill("Untick all", false, new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    for (CheckBox cb : folderBoxes)
+                        cb.setChecked(false);
+                }
+            }), gap);
+            l.addView(bulk, l.indexOfChild(folderViews.get(0)) + 1);
+        }
+        // The folder list can be long, so it scrolls; the summary and buttons stay pinned below it.
+        int maxH = (int) (ui.c.getResources().getDisplayMetrics().heightPixels * 0.5f);
+        l.measure(View.MeasureSpec.makeMeasureSpec(ui.dp(280), View.MeasureSpec.AT_MOST),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+        ScrollView sv = new ScrollView(ui.c);
+        sv.addView(l);
+        LinearLayout outer = ui.column();
+        outer.addView(sv, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
+                l.getMeasuredHeight() > maxH ? maxH : LinearLayout.LayoutParams.WRAP_CONTENT));
+        final TextView summary = ui.text(outer, "", 14, 0xFFFFFFFF, true);
+        summary.setPadding(0, ui.dp(10), 0, 0);
+        final int totalEntries = engine.config.watches.size();
+        final AlertDialog[] dlg = new AlertDialog[1];
+        final Runnable refresh = new Runnable() {
+            @Override
+            public void run() {
+                boolean wOn = watch.isChecked();
+                int entries = 0;
+                int folders = 0;
+                for (int i = 0; i < folderBoxes.size(); i++) {
+                    CheckBox cb = folderBoxes.get(i);
+                    cb.setEnabled(wOn);
+                    cb.setAlpha(wOn ? 1f : 0.35f);
+                    if (wOn && cb.isChecked()) {
+                        entries += folderCounts.get(i).intValue();
+                        folders++;
+                    }
+                }
+                for (int i = 0; i < folderViews.size(); i++)
+                    folderViews.get(i).setAlpha(wOn ? 1f : 0.35f);
+                if (wOn && folderBoxes.isEmpty())
+                    entries = totalEntries;
+                int ph = photos.isChecked() ? pics : 0;
+                String t;
+                if (!wOn && ph == 0)
+                    t = "Nothing selected: tick the watch list, photos or both";
+                else {
+                    StringBuilder b = new StringBuilder("Will include: ");
+                    if (wOn)
+                        b.append(entries).append(" of ").append(totalEntries)
+                                .append(totalEntries == 1 ? " watch entry" : " watch entries")
+                                .append(folderBoxes.isEmpty() ? "" : " in " + folders + (folders == 1 ? " folder" : " folders"));
+                    if (wOn && ph > 0)
+                        b.append(" and ");
+                    if (ph > 0)
+                        b.append(ph).append(ph == 1 ? " photo" : " photos");
+                    t = b.toString();
+                }
+                summary.setText(t);
+                boolean ok = (wOn && entries > 0) || ph > 0;
+                if (dlg[0] != null) {
+                    dlg[0].getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(ok);
+                    dlg[0].getButton(AlertDialog.BUTTON_NEUTRAL).setEnabled(ok);
+                }
+            }
+        };
+        CompoundButton.OnCheckedChangeListener changed = new CompoundButton.OnCheckedChangeListener() {
+            @Override
+            public void onCheckedChanged(CompoundButton v, boolean on) {
+                refresh.run();
+            }
+        };
+        watch.setOnCheckedChangeListener(changed);
+        photos.setOnCheckedChangeListener(changed);
+        for (CheckBox cb : folderBoxes)
+            cb.setOnCheckedChangeListener(changed);
+        final java.util.concurrent.Callable<java.util.Set<String>> picks = new java.util.concurrent.Callable<java.util.Set<String>>() {
+            @Override
+            public java.util.Set<String> call() {
+                if (folderBoxes.isEmpty() || !watch.isChecked())
+                    return null;
+                java.util.Set<String> s = new java.util.HashSet<String>();
+                for (int i = 0; i < folderBoxes.size(); i++)
+                    if (folderBoxes.get(i).isChecked())
+                        s.add(folderNames.get(i));
+                return s;
+            }
+        };
+        dlg[0] = new AlertDialog.Builder(ui.c).setTitle("Share").setView(outer)
                 .setPositiveButton("Send to teammates", new android.content.DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(android.content.DialogInterface d, int w) {
-                        makeShare(watch.isChecked(), photos.isChecked(), true);
+                        makeShare(watch.isChecked(), photos.isChecked(), true, pick(picks));
                     }
                 }).setNeutralButton("Save as file", new android.content.DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(android.content.DialogInterface d, int w) {
-                        makeShare(watch.isChecked(), photos.isChecked(), false);
+                        makeShare(watch.isChecked(), photos.isChecked(), false, pick(picks));
                     }
-                }).setNegativeButton("Cancel", null).show();
+                }).setNegativeButton("Cancel", null).create();
+        dlg[0].show();
+        refresh.run();
     }
 
-    private void makeShare(final boolean watch, final boolean photos, final boolean send) {
+    private static java.util.Set<String> pick(java.util.concurrent.Callable<java.util.Set<String>> c) {
+        try {
+            return c.call();
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private void makeShare(final boolean watch, final boolean photos, final boolean send,
+            final java.util.Set<String> folders) {
+        if (watch && folders != null && folders.isEmpty() && !photos) {
+            toast("Tick at least one folder");
+            return;
+        }
         if (!watch && !photos) {
             toast("Tick the watch list, photos or both");
             return;
@@ -1096,7 +1559,7 @@ public final class Panel extends DropDownReceiver implements DropDown.OnStateLis
                 java.io.File made = null;
                 String error = null;
                 try {
-                    made = engine.createShare(watch, photos);
+                    made = engine.createShare(watch, photos, folders);
                 } catch (java.io.IOException e) {
                     error = Sources.brief(e);
                 }
@@ -1164,9 +1627,11 @@ public final class Panel extends DropDownReceiver implements DropDown.OnStateLis
                 toast("That is not a SkyWatch package");
                 return;
             }
-            final java.util.List<Config.Watch> list = info.watchJson == null ? null
-                    : com.skywatch.atak.core.WatchShare.parse(info.watchJson);
-            String what = (list != null ? list.size() + " watch list entries" : "")
+            final com.skywatch.atak.core.WatchShare.Parsed list = info.watchJson == null ? null
+                    : com.skywatch.atak.core.WatchShare.parseAll(info.watchJson);
+            String what = (list != null ? list.entries.size() + " watch list entries"
+                    + (list.folders.isEmpty() ? "" : " in " + list.folders.size()
+                            + (list.folders.size() == 1 ? " folder" : " folders")) : "")
                     + (list != null && info.photos > 0 ? " and " : "")
                     + (info.photos > 0 ? info.photos + " photos" : "");
             if (what.length() == 0) {
@@ -1178,18 +1643,23 @@ public final class Panel extends DropDownReceiver implements DropDown.OnStateLis
             AlertDialog.Builder b = new AlertDialog.Builder(ui.c).setTitle("Import " + f.getName())
                     .setMessage("This package holds " + what + ".\n\nPhotos are added to yours (a photo with the "
                             + "same name is replaced)." + (list != null
-                                    ? " Add the watch list entries to yours, or replace your whole list?" : ""))
+                                    ? "\n\nAdd and update adds the new entries and also updates ones you already have "
+                                            + "(note, folder, symbol, alert); nothing of yours is deleted. Add new only "
+                                            + "leaves entries you already have as they are."
+                                            + (list.skipped > 0 ? "\n\n" + list.skipped + " entries cannot be used ("
+                                                    + list.why + ")." : "")
+                                    : ""))
                     .setNegativeButton("Cancel", null);
             if (list != null)
-                b.setPositiveButton("Add", new android.content.DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(android.content.DialogInterface d, int w) {
-                        finishPackage(f, list, false);
-                    }
-                }).setNeutralButton("Replace list", new android.content.DialogInterface.OnClickListener() {
+                b.setPositiveButton("Add and update", new android.content.DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(android.content.DialogInterface d, int w) {
                         finishPackage(f, list, true);
+                    }
+                }).setNeutralButton("Add new only", new android.content.DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(android.content.DialogInterface d, int w) {
+                        finishPackage(f, list, false);
                     }
                 });
             else
@@ -1203,21 +1673,23 @@ public final class Panel extends DropDownReceiver implements DropDown.OnStateLis
             return;
         }
         new AlertDialog.Builder(ui.c).setTitle("Import " + f.getName())
-                .setMessage("Add the entries to your watchlist, or replace the whole list?")
-                .setPositiveButton("Add", new android.content.DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(android.content.DialogInterface d, int w) {
-                        finishImport(f, false);
-                    }
-                }).setNeutralButton("Replace", new android.content.DialogInterface.OnClickListener() {
+                .setMessage("Add and update adds the new entries and also updates ones you already have (note, folder, "
+                        + "symbol, alert); nothing of yours is deleted. Add new only leaves entries you already have "
+                        + "as they are.")
+                .setPositiveButton("Add and update", new android.content.DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(android.content.DialogInterface d, int w) {
                         finishImport(f, true);
                     }
+                }).setNeutralButton("Add new only", new android.content.DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(android.content.DialogInterface d, int w) {
+                        finishImport(f, false);
+                    }
                 }).setNegativeButton("Cancel", null).show();
     }
 
-    private void finishPackage(final java.io.File f, final java.util.List<Config.Watch> list, final boolean replace) {
+    private void finishPackage(final java.io.File f, final com.skywatch.atak.core.WatchShare.Parsed list, final boolean update) {
         toast("Importing...");
         new Thread(new Runnable() {
             @Override
@@ -1228,13 +1700,9 @@ public final class Panel extends DropDownReceiver implements DropDown.OnStateLis
                     public void run() {
                         String said = "";
                         if (list != null) {
-                            if (replace) {
-                                engine.config.watches.clear();
-                                engine.config.watches.addAll(list);
-                                said = "Replaced the watch list with " + list.size() + " entries";
-                            } else
-                                said = "Added " + com.skywatch.atak.core.WatchShare.merge(engine.config.watches, list)
-                                        + " watch list entries";
+                            said = (update ? com.skywatch.atak.core.WatchShare.mergeUpdate(engine.config, list)
+                                    : com.skywatch.atak.core.WatchShare.merge(engine.config, list)).text()
+                                    + " watch list entries";
                         }
                         if (photos < 0)
                             said += (said.length() > 0 ? ". " : "") + "The photos could not be imported";
@@ -1252,13 +1720,14 @@ public final class Panel extends DropDownReceiver implements DropDown.OnStateLis
         }, "SkyWatch-import").start();
     }
 
-    private void finishImport(java.io.File f, boolean replace) {
-        int n = engine.receiver.importWatchlist(f, replace);
-        if (n < 0) {
+    private void finishImport(java.io.File f, boolean update) {
+        com.skywatch.atak.core.WatchShare.Result r = engine.receiver.importWatchlist(f, update);
+        if (r == null) {
             toast("That is not a SkyWatch watchlist file");
             return;
         }
-        toast((replace ? "Replaced with " : "Added ") + n + " entries");
+        new AlertDialog.Builder(ui.c).setTitle("Import finished").setMessage(r.text() + ".")
+                .setPositiveButton("OK", null).show();
         saved();
     }
 
@@ -1273,8 +1742,30 @@ public final class Panel extends DropDownReceiver implements DropDown.OnStateLis
     private void editWatch(final Config.Watch w) {
         LinearLayout l = ui.column();
         final EditText value = ui.field(l, w.kind.title, w.value, false);
+        final EditText note = ui.field(l, "Details (optional): who uses it, why you watch it", w.note, false);
         final CheckBox on = check(l, "Enabled", w.enabled);
         final CheckBox detect = check(l, "Alert as soon as it is detected", w.detectAlert);
+        final String[] folder = { w.folder };
+        final TextView[] fb = new TextView[1];
+        fb[0] = ui.pill("Folder: " + (folder[0].length() == 0 ? "none" : folder[0]), false, new View.OnClickListener() {
+            @Override
+            public void onClick(View x) {
+                final Config cfg = engine.config;
+                final int n = cfg.folders.size();
+                String[] items = new String[n + 1];
+                items[0] = "Not in a folder";
+                for (int i = 0; i < n; i++)
+                    items[i + 1] = cfg.folders.get(i).name;
+                ui.choose("Folder", items, new Ui.Index() {
+                    @Override
+                    public void accept(int i) {
+                        folder[0] = i == 0 ? "" : cfg.folders.get(i - 1).name;
+                        fb[0].setText("Folder: " + (folder[0].length() == 0 ? "none" : folder[0]));
+                    }
+                });
+            }
+        });
+        l.addView(fb[0]);
         final char[] aff = { w.affiliation };
         final TextView[] b = new TextView[1];
         b[0] = ui.pill("Symbol: " + affName(aff[0]), false, new View.OnClickListener() {
@@ -1298,6 +1789,9 @@ public final class Panel extends DropDownReceiver implements DropDown.OnStateLis
                 w.enabled = on.isChecked();
                 w.detectAlert = detect.isChecked();
                 w.affiliation = aff[0];
+                String nt = note.getText().toString().trim();
+                w.note = nt.length() > 500 ? nt.substring(0, 500) : nt;
+                w.folder = folder[0];
                 saved();
             }
         }, "Delete", new Runnable() {
@@ -1309,12 +1803,21 @@ public final class Panel extends DropDownReceiver implements DropDown.OnStateLis
         });
     }
 
+    private boolean searchBusy;
+
     private void search(final String q) {
+        search(q, 40);
+    }
+
+    private void search(final String q, final int limit) {
         final AircraftDb db = engine.database();
         if (db == null) {
             toast(engine.dbStatus);
             return;
         }
+        if (searchBusy)
+            return;
+        searchBusy = true;
         toast("Searching...");
         new Thread(new Runnable() {
             @Override
@@ -1322,7 +1825,7 @@ public final class Panel extends DropDownReceiver implements DropDown.OnStateLis
                 List<AircraftDb.Record> found = new ArrayList<AircraftDb.Record>();
                 String error = null;
                 try {
-                    found = db.search(q, 40);
+                    found = db.search(q, limit);
                 } catch (Exception e) {
                     error = Sources.brief(e);
                 }
@@ -1331,28 +1834,37 @@ public final class Panel extends DropDownReceiver implements DropDown.OnStateLis
                 getMapView().post(new Runnable() {
                     @Override
                     public void run() {
-                        showResults(result, failure);
+                        searchBusy = false;
+                        showResults(result, failure, q, limit);
                     }
                 });
             }
         }, "SkyWatch-search").start();
     }
 
-    private void showResults(final List<AircraftDb.Record> found, String failure) {
+    private void showResults(final List<AircraftDb.Record> found, String failure, final String q, final int limit) {
         if (failure != null || found.isEmpty()) {
-            toast(failure != null ? "Search failed: " + failure : "Nothing found");
+            toast(failure != null ? "Search failed: " + failure : "Nothing found. Words can be in any order; "
+                    + "try fewer words, or part of a name or registration");
             return;
         }
-        String[] items = new String[found.size()];
-        for (int i = 0; i < items.length; i++) {
+        final boolean more = found.size() >= limit;
+        String[] items = new String[found.size() + (more ? 1 : 0)];
+        for (int i = 0; i < found.size(); i++) {
             AircraftDb.Record r = found.get(i);
             Aircraft a = new Aircraft(r.icao);
             items[i] = (r.reg.length() > 0 ? r.reg : a.hex()) + "  " + r.type + "\n" + r.desc
                     + (r.operator.length() > 0 ? " - " + r.operator : "");
         }
+        if (more)
+            items[found.size()] = "Show more results...";
         ui.choose("Tap to add to the watchlist", items, new Ui.Index() {
             @Override
             public void accept(int i) {
+                if (i >= found.size()) {
+                    search(q, limit * 3);
+                    return;
+                }
                 AircraftDb.Record r = found.get(i);
                 addWatch(new Config.Watch(Config.WatchKind.HEX, new Aircraft(r.icao).hex()));
             }
@@ -1765,24 +2277,75 @@ public final class Panel extends DropDownReceiver implements DropDown.OnStateLis
     }
 
     private void lookup(String q) {
-        String u = q.toUpperCase(Locale.US);
-        final List<TypeTable.Info> found = new ArrayList<TypeTable.Info>();
-        for (TypeTable.Info i : engine.types.all().values())
-            if (i.code.equals(u))
-                found.add(0, i);
-            else if (i.name.toUpperCase(Locale.US).contains(u) || i.role.toUpperCase(Locale.US).contains(u))
-                found.add(i);
-        if (found.isEmpty()) {
-            toast("No reference entry matches");
+        final com.skywatch.atak.core.Words.Query words = com.skywatch.atak.core.Words.parse(q);
+        final String compactQ = com.skywatch.atak.core.Words.compact(q);
+        if (compactQ.length() == 0) {
+            toast("Type a code or name, such as H60 or Cessna");
             return;
         }
-        String[] names = new String[found.size()];
+        final List<TypeTable.Info> found = new ArrayList<TypeTable.Info>();
+        final java.util.Map<TypeTable.Info, Integer> score = new java.util.HashMap<TypeTable.Info, Integer>();
+        for (TypeTable.Info i : engine.types.all().values()) {
+            String code = com.skywatch.atak.core.Words.compact(i.code);
+            String name = com.skywatch.atak.core.Words.compact(i.name);
+            int s = 0;
+            if (code.equals(compactQ))
+                s = 100;
+            else if (name.equals(compactQ))
+                s = 90;
+            else if (code.startsWith(compactQ) && compactQ.length() >= 2)
+                s = 70;
+            else if (name.startsWith(compactQ))
+                s = 60;
+            else if (com.skywatch.atak.core.Words.matches(words, i.code + " " + i.name))
+                s = 50;
+            else if (com.skywatch.atak.core.Words.matches(words, i.role))
+                s = 30;
+            if (s > 0) {
+                found.add(i);
+                score.put(i, s);
+            }
+        }
+        boolean guess = false;
+        if (found.isEmpty()) {
+            // nothing matches: offer the closest codes and names
+            final java.util.Map<TypeTable.Info, Integer> dist = new java.util.HashMap<TypeTable.Info, Integer>();
+            for (TypeTable.Info i : engine.types.all().values()) {
+                int d = Math.min(com.skywatch.atak.core.Words.distance(compactQ,
+                        com.skywatch.atak.core.Words.compact(i.code)), com.skywatch.atak.core.Words.distance(compactQ,
+                                com.skywatch.atak.core.Words.compact(i.name)));
+                if (d <= Math.max(2, compactQ.length() / 3)) {
+                    found.add(i);
+                    dist.put(i, d);
+                }
+            }
+            if (found.isEmpty()) {
+                toast("No reference entry matches. Try part of the name, or the type code");
+                return;
+            }
+            java.util.Collections.sort(found, new java.util.Comparator<TypeTable.Info>() {
+                @Override
+                public int compare(TypeTable.Info a, TypeTable.Info b) {
+                    return dist.get(a) - dist.get(b);
+                }
+            });
+            guess = true;
+        } else
+            java.util.Collections.sort(found, new java.util.Comparator<TypeTable.Info>() {
+                @Override
+                public int compare(TypeTable.Info a, TypeTable.Info b) {
+                    int d = score.get(b) - score.get(a);
+                    return d != 0 ? d : a.name.compareTo(b.name);
+                }
+            });
+        final List<TypeTable.Info> shown = found.size() > 60 ? found.subList(0, 60) : found;
+        String[] names = new String[shown.size()];
         for (int i = 0; i < names.length; i++)
-            names[i] = found.get(i).code + "  " + found.get(i).name;
-        ui.choose("Types", names, new Ui.Index() {
+            names[i] = shown.get(i).code + "  " + shown.get(i).name;
+        ui.choose(guess ? "No exact match. Did you mean..." : "Types", names, new Ui.Index() {
             @Override
             public void accept(int i) {
-                showType(found.get(i).code, found.get(i));
+                showType(shown.get(i).code, shown.get(i));
             }
         });
     }
@@ -1825,6 +2388,8 @@ public final class Panel extends DropDownReceiver implements DropDown.OnStateLis
             if (probe.matches(v.a))
                 live.add(v);
         if (w.kind == Config.WatchKind.TYPE && live.isEmpty()) {
+            if (w.note.length() > 0)
+                toast(w.note);
             showType(w.value, engine.types.all().get(w.value));
             return;
         }
@@ -1845,7 +2410,7 @@ public final class Panel extends DropDownReceiver implements DropDown.OnStateLis
             return;
         }
         if (w.kind == Config.WatchKind.HEX || w.kind == Config.WatchKind.TAIL) {
-            databaseRecord(w, null);
+            databaseRecord(w, w.note.length() > 0 ? "Watch list note: " + w.note : null);
             return;
         }
         toast("No matching aircraft is being received right now");
@@ -1861,8 +2426,14 @@ public final class Panel extends DropDownReceiver implements DropDown.OnStateLis
     }
 
     /** An aircraft that is not being received: show what the offline database knows, or say it knows nothing. */
+    private boolean recordBusy;
+    private AlertDialog recordDialog;
+
     private void databaseRecord(final Config.Watch w, final String intro) {
         final AircraftDb db = engine.database();
+        if (recordBusy || (recordDialog != null && recordDialog.isShowing()))
+            return;          // already looking this up, or already showing it
+        recordBusy = true;
         new Thread(new Runnable() {
             @Override
             public void run() {
@@ -1887,6 +2458,7 @@ public final class Panel extends DropDownReceiver implements DropDown.OnStateLis
                 getMapView().post(new Runnable() {
                     @Override
                     public void run() {
+                        recordBusy = false;
                         if (rec != null)
                             showRecord(rec, intro, null);
                         else if (id >= 0)
@@ -1937,12 +2509,18 @@ public final class Panel extends DropDownReceiver implements DropDown.OnStateLis
         android.widget.ScrollView page = new android.widget.ScrollView(ui.c);
         page.addView(body);
         final String key = TypePhotos.aircraftKey(r.reg, a.hex());
-        new AlertDialog.Builder(ui.c).setTitle(name).setView(page)
+        recordDialog = new AlertDialog.Builder(ui.c).setTitle(name).setView(page)
                 .setPositiveButton(engine.photos.hasAircraft(r.reg, a.hex()) ? "Change photo" : "Add photo",
                         new android.content.DialogInterface.OnClickListener() {
                             @Override
                             public void onClick(android.content.DialogInterface d, int w) {
                                 pickPhoto(true, key, name);
+                            }
+                        }).setNeutralButton("Watch", new android.content.DialogInterface.OnClickListener() {
+                            @Override
+                            public void onClick(android.content.DialogInterface d, int w) {
+                                addWatch(r.reg.length() > 0 ? new Config.Watch(Config.WatchKind.TAIL, r.reg)
+                                        : new Config.Watch(Config.WatchKind.HEX, new Aircraft(r.icao).hex()));
                             }
                         }).setNegativeButton("Close", null).show();
     }
